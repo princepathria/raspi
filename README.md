@@ -16,6 +16,10 @@ This repository is being brought under active maintenance. Treat it as the sourc
 
 Tailscale is the only service in the current setup scope. The repo also contains older Pi-hole, Homebridge, OpenClaw, Watchtower, Beaver Habits, and dnscrypt-proxy files; they are parked and must not be deployed as part of the baseline. See [the Tailscale runbook](tailscale/README.md) and [verified inventory](docs/inventory.md).
 
+## Install Tailscale
+
+From this checkout on the Mac, run `./scripts/deploy-tailscale.sh`. On the Pi, run `./scripts/deploy-tailscale.sh --local` from a checkout there. On a fresh checkout, [create the local settings file first](tailscale/README.md#configure-local-settings).
+
 ## Safe operating rules
 
 - Never commit passwords, API keys, Tailscale auth keys, SSH private keys, `.env` files, Pi-hole databases, DHCP leases, logs, or backups.

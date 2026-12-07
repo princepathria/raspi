@@ -21,6 +21,7 @@ Maintain the Raspberry Pi 4B (8 GB) setup so a fresh Raspberry Pi OS installatio
 
 ## Changes and deployment
 
+- Ship a runnable installer and a service README whenever a service is added or brought into the active baseline. Document the command, prerequisites, example settings, any manual sign-in or approval, verification, and rollback. The owner must be able to install the service on a fresh Pi using the repo and normal account access.
 - Keep changes small and idempotent. Scripts must fail safely, explain prerequisites, and avoid embedding machine-specific addresses or credentials.
 - Never run a deployment, reboot, firewall change, DNS/DHCP change, data migration, or destructive cleanup on the Pi without confirming the exact target and impact with the user.
 - Before a deployment, document a backup, verification, and rollback procedure. Apply one service at a time and verify service health.

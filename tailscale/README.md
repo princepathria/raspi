@@ -14,19 +14,29 @@ If the same prefix is already advertised by another router, identical routes can
 
 ## Configure local settings
 
-Copy the example to an ignored local file and replace the placeholders. Do not commit `tailscale/site.env`:
+If `tailscale/site.env` already exists, keep it. In a fresh checkout, copy the example and edit the ignored file with your Pi hostname and home subnet. Set `PI_SSH_TARGET` to your working SSH alias if running from the Mac.
 
 ```sh
 cp tailscale/site.env.example tailscale/site.env
 ```
 
-From the repository root, deploy with:
+### Run from the Mac
+
+With the Pi's host key verified and SSH login working, run this from the repository root. The remote account needs noninteractive sudo for the installer.
 
 ```sh
 ./scripts/deploy-tailscale.sh
 ```
 
-The helper injects the local hostname and route into the installer over SSH. The installer stops if existing apt or sysctl configuration conflicts, installs only the Tailscale package, enables forwarding, and prints the device authentication URL. No auth key is stored.
+### Run on the Pi
+
+With the repository and local settings file on the Pi, run this in an SSH session or Raspberry Pi Connect. It can prompt for your sudo password.
+
+```sh
+./scripts/deploy-tailscale.sh --local
+```
+
+Both commands install the native Tailscale package and its dependencies, enable forwarding, and advertise the configured subnet and exit node. The installer stops if existing APT or sysctl files conflict. If it prints a sign-in URL, open it to enroll the Pi. In the Tailscale admin console, approve the subnet route and exit node if they are pending. Then follow the verification steps below.
 
 ## Manual installation on Debian 13 Trixie
 
