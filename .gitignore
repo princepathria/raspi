@@ -1,0 +1,26 @@
+# Secrets and local overrides
+.env
+.env.*
+!.env.example
+tailscale/site.env
+docs/inventory.local.md
+docs/ssh-access.local.md
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+
+# Pi-hole / service runtime state
+pi-hole/etc/pihole/
+pi-hole/etc/dnsmasq.d/
+**/gravity.db
+**/pihole-FTL.db
+**/dhcp.leases
+**/*.sqlite
+**/*.sqlite3
+**/*.log
+
+# Local artifacts
+.DS_Store
+*.bak
+*.swp

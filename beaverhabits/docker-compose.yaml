@@ -10,7 +10,7 @@ services:
       - INDEX_HABIT_DATE_COLUMNS=5 # Customize the date columns for the index page.
       - ENABLE_IOS_STANDALONE=true
     volumes:
-      - ./beaver/:/home/darkwolf/beaverhabits/appdata # Change directory to match your docker file scheme.
+      - ./beaver/:/home/beaverhabits/appdata # Verify the container data path before enabling this parked service.
     ports:
       - 8080:8080
     restart: unless-stopped

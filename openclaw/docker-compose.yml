@@ -6,7 +6,7 @@ services:
     # Host networking allows easiest discovery of local devices
     network_mode: host
     environment:
-      - OPENCLAW_TOKEN=019c2865-c555-7a71-8654-08d4851cfb88
+      - OPENCLAW_TOKEN=${OPENCLAW_TOKEN:?Set OPENCLAW_TOKEN in the ignored .env file}
       # Optional: Set timezone so logs match your wall clock
       - TZ=Asia/Calcutta
     volumes:
