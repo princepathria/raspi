@@ -44,9 +44,9 @@ def normalize(values):
         raise ValueError("Choose at least one book format.")
     if cfg["storage"] not in ("system", "usb"):
         raise ValueError("Choose system or usb storage.")
-    if cfg["quality"] not in (720, 1080, 2160) or (
+    if type(cfg["quality"]) is not int or cfg["quality"] not in (720, 1080, 2160) or (
         cfg["fallback"] is not None
-        and cfg["fallback"] not in [q for q in (720, 1080) if q < cfg["quality"]]
+        and (type(cfg["fallback"]) is not int or cfg["fallback"] not in [q for q in (720, 1080) if q < cfg["quality"]])
     ):
         raise ValueError("Choose a supported video resolution and an optional lower fallback.")
     import ipaddress

@@ -369,8 +369,8 @@ def install():
     run("apt-get", "install", "-y", "--no-install-recommends",
         "ca-certificates", "curl", "gnupg", "openssl", "e2fsprogs")
     if profile["tailscale"] and (
-        not state.get("tailscale")
-        or subprocess.run(["tailscale", "ip", "-4"], stdout=subprocess.DEVNULL).returncode
+        not state.get("tailscale") or not shutil.which("tailscale")
+        or subprocess.run(["tailscale", "ip", "-4"], capture_output=True).returncode
     ):
         tailscale_install(profile)
         state["tailscale"] = True
@@ -449,9 +449,11 @@ def status():
     apps = ["jellyfin", "qbittorrent", "prowlarr", *(APPS[x][0] for x in folders)] if folders else []
     if selected.get("hermes"):
         apps.append("hermes")
-    online = selected.get("tailscale") and subprocess.run(
-        ["tailscale", "ip", "-4"], check=False, capture_output=True
-    ).returncode == 0 if shutil.which("tailscale") else False
+    online = False
+    if selected.get("tailscale") and shutil.which("tailscale"):
+        online = subprocess.run(
+            ["tailscale", "ip", "-4"], check=False, capture_output=True
+        ).returncode == 0
     result = dict(services={app: ready(app) for app in apps}, urls=state.get("urls", {}),
                   tailscale=bool(online),
                   telegram=(ETC / "telegram.json").exists())

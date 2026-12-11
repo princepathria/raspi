@@ -71,7 +71,7 @@ if [[ -n "$TAILSCALE_ADVERTISE_ROUTES" || "$exit_node" == true ]]; then
 fi
 systemctl enable --now tailscaled
 
-printf '\nTailscale is installed. The next command will authenticate this device and advertise the configured route and exit-node capability.\n'
+printf '\nTailscale is installed. Follow the sign-in link on this computer if Tailscale requests authentication. Approve any requested routing capabilities in the admin console.\n'
 tailscale up \
   --hostname="$TAILSCALE_HOSTNAME" \
   --advertise-routes="$TAILSCALE_ADVERTISE_ROUTES" \

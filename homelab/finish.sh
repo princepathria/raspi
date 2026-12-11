@@ -18,7 +18,7 @@ if choose 'Make the authenticated Jellyfin library available on the LAN and thro
   ip -brief -4 address show scope global
   python3 setup.py publish
 fi
-if choose 'Sign in to Hermes with ChatGPT and configure free OpenRouter fallback? This refreshes the gateway.'; then
+if choose 'Choose a Hermes provider and optionally configure fallback? This refreshes the gateway.'; then
   python3 setup.py account
 fi
 if choose 'Enable your private Telegram bot?'; then
