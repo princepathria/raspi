@@ -244,7 +244,7 @@ def jellyfin(credentials, profile):
         http(base + "/Startup/Complete", b"", headers)
     login = http(base + "/Users/AuthenticateByName",
                  dict(Username=credentials["username"], Pw=credentials["password"]), headers)
-    headers["X-Emby-Token"] = login["AccessToken"]
+    headers["Authorization"] += ', Token="' + login["AccessToken"] + '"'
     from urllib.parse import urlencode
     folders = http(base + "/Library/VirtualFolders", headers=headers)
     types = {"movies": "movies", "tv": "tvshows", "music": "music", "books": "books"}
@@ -288,6 +288,8 @@ def onboard_media(profile, state):
     store(ETC / "media.json", config, 11001)
     for app, version in [("prowlarr", 1), *(APPS[x] for x in profile["media"])]:
         arr_login(app, version, accounts[app])
+    # Chaptarr can replace its bootstrap API key when the first login is set.
+    keys()
     roots(profile, strict=True)
     downloads(verify=True)
     indexers(profile["indexers"])
@@ -365,6 +367,7 @@ def install():
     state = read(STATE, {})
     deploy_sources()
     os.chdir(INSTALL)
+    os.environ.setdefault("COMPOSE_PROGRESS", "plain")
     run("apt-get", "update")
     run("apt-get", "install", "-y", "--no-install-recommends",
         "ca-certificates", "curl", "gnupg", "openssl", "e2fsprogs")

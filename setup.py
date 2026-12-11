@@ -210,7 +210,7 @@ def main():
             bundle(cfg, archive)
             subprocess.run([*strict, target, f"tar -xf - -C {stage}"], stdin=archive, check=True)
         subprocess.run(
-            [*strict, "-t", target, f"sudo /usr/bin/python3 {stage}/provision.py install"],
+            [*strict, "-t", target, f"sudo /usr/bin/python3 -B {stage}/provision.py install"],
             check=True,
         )
     except subprocess.CalledProcessError:
