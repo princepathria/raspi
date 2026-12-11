@@ -1,0 +1,12 @@
+fallback_providers:
+  - provider: openrouter
+    model: openrouter/free
+platform_toolsets:
+  api_server: [homelab, terminal, file, code_execution, web, browser, vision, memory, skills, todo, session_search, clarify]
+agent:
+  disabled_toolsets: [mobile_device]
+mcp_servers:
+  homelab:
+    command: python3
+    args: [/bridge/client.py]
+    timeout: 150

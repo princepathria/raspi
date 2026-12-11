@@ -1,0 +1,518 @@
+"""Runs as the media UID. No shell, Telegram token, Docker socket or sudo."""
+
+import fcntl
+import json
+import shutil
+import sys
+import time
+from http.cookiejar import CookieJar
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, build_opener
+
+from common import (
+    BASE,
+    DATA,
+    ETC,
+    LIB,
+    PORTS,
+    NoRedirect,
+    Refuse,
+    check_mount,
+    db,
+    file_id,
+    http,
+    relative_file,
+    require,
+    safe_error,
+    take,
+    ticket,
+)
+
+KINDS = {
+    "movie": ("radarr", 3, "movie", "movies"),
+    "series": ("sonarr", 3, "series", "tv"),
+    "album": ("lidarr", 1, "album", "music"),
+    "book": ("chaptarr", 1, "book", "books"),
+}
+
+
+def settings():
+    return json.loads((ETC / "media.json").read_text())
+
+
+def api(app, path, params=None, body=None, method=None):
+    version = {"radarr": 3, "sonarr": 3}.get(app, 1)
+    url = f"http://127.0.0.1:{PORTS[app]}/api/v{version}/" + path
+    if params:
+        url += "?" + urlencode(params)
+    return http(url, body, {"X-Api-Key": settings()["keys"][app]}, method)
+
+
+def qb(cfg=None):
+    if cfg is None:
+        cfg = settings()["qb"]
+    base = "http://127.0.0.1:8080"
+    cookies = CookieJar()
+    op = build_opener(NoRedirect(), HTTPCookieProcessor(cookies))
+
+    def request(path, **params):
+        return http(
+            base + "/api/v2/" + path,
+            urlencode(params).encode() if params else None,
+            {"Referer": base + "/"},
+            opener=op,
+        )
+
+    result = request("auth/login", **cfg)
+    # qBittorrent 5.3 can return an empty body on a successful login.
+    has_session = any(
+        cookie.value and (cookie.name == "SID" or cookie.name.startswith("QBT_SID_"))
+        for cookie in cookies
+    )
+    require(result in (None, "Ok.") and has_session, "qBittorrent login failed.")
+    return request
+
+
+def summary(x):
+    fields = "id title year releaseDate authorName artistName disambiguation tmdbId tvdbId foreignAlbumId foreignBookId seasonNumber episodeNumber hasFile isExisting"
+    out = {k: x[k] for k in fields.split() if k in x}
+    for k in ("author", "artist"):
+        if isinstance(x.get(k), dict):
+            out[k] = x[k].get(k + "Name")
+    return out
+
+
+def track(kind, x):
+    app, _, entity, folder = KINDS[kind]
+    root = "/data/library/" + folder
+    key = dict(
+        movie="tmdbId", series="tvdbId", album="foreignAlbumId", book="foreignBookId"
+    )[kind]
+    require(x.get(key), "Missing canonical identifier.")
+    for found in api(app, entity):
+        if found.get(key) == x[key]:
+            return summary(found)
+    roots = api(app, "rootfolder")
+    require(
+        any(r["path"].rstrip("/") == root for r in roots),
+        "Configure the library root " + root + " first.",
+    )
+    profile = settings()["profiles"][app]
+    x.update(monitored=False, rootFolderPath=root, qualityProfileId=profile["quality"])
+    x.pop("id", None)
+    if kind == "movie":
+        x["addOptions"] = {"searchForMovie": False}
+    elif kind == "series":
+        x.update(
+            seasonFolder=True,
+            monitorNewItems="none",
+            addOptions={"monitor": "none", "searchForMissingEpisodes": False},
+        )
+        for s in x.get("seasons", []):
+            s["monitored"] = False
+    else:
+        parent = x["author" if kind == "book" else "artist"]
+        parent.update(
+            rootFolderPath=root,
+            qualityProfileId=profile["quality"],
+            metadataProfileId=profile["metadata"],
+            monitored=False,
+            monitorNewItems="none",
+            addOptions={"monitor": "none"},
+        )
+        if kind == "album":
+            x.update(addOptions={"searchForNewAlbum": False})
+        else:
+            parent.update(
+                ebookRootFolderPath=root,
+                ebookQualityProfileId=profile["quality"],
+                ebookMetadataProfileId=profile["metadata"],
+                ebookMonitored=False,
+                audiobookMonitored=False,
+            )
+            x.update(
+                ebookMonitored=False,
+                audiobookMonitored=False,
+                mediaType="ebook",
+                addOptions={"searchForNewBook": False, "monitorBook": False},
+            )
+    return summary(api(app, entity, body=x))
+
+
+def reserve_space(size, rows, pending, free):
+    require(type(size) is int and size > 0, "Unknown release size. Refusing download.")
+    require(
+        all(
+            isinstance(t.get("amount_left"), int)
+            and t["amount_left"] >= 0
+            and t.get("total_size", 0) > 0
+            for t in rows
+        ),
+        "Wait for all current torrents to report sizes.",
+    )
+    available = free - sum(t["amount_left"] for t in rows) - pending - 512 * 1024**2
+    require(
+        size <= available,
+        f"Insufficient USB space. {max(0, available) // 1048576} MiB available after reservations.",
+    )
+    require(shutil.disk_usage("/").free >= 1024**3, "System card below 1 GiB reserve.")
+
+
+def release(kind, r):
+    return dict(
+        kind=kind,
+        guid=r["guid"],
+        indexerId=r["indexerId"],
+        size=r.get("size"),
+        title=r["title"],
+        quality=r.get("quality", {}).get("quality", {}).get("name", ""),
+        languages=[i.get("name") for i in r.get("languages", [])],
+        seeders=r.get("seeders"),
+        leechers=r.get("leechers"),
+        reasons=r.get("rejections", []),
+        fullSeason=r.get("fullSeason", False),
+    )
+
+
+def swarm_rank(release):
+    """Prefer more reported seeders, then fewer reported leechers."""
+    seeders = release["seeders"]
+    leechers = release["leechers"]
+    return (
+        -seeders if type(seeders) is int and seeders > 0 else 0,
+        seeders == 0,
+        leechers if type(leechers) is int and leechers >= 0 else float("inf"),
+    )
+
+
+def public(r):
+    return {k: v for k, v in r.items() if k not in ("guid", "indexerId")}
+
+
+def grab(con, r, approved=False):
+    kind = r["kind"]
+    app = KINDS[kind][0]
+    require(
+        not r["reasons"],
+        "Manager rejected this release. Check its reasons and choose another.",
+    )
+    if kind in ("movie", "series"):
+        material = r["quality"].lower()
+        require(
+            "2160" in material or "1080" in material,
+            "Select a known 2160p or 1080p release.",
+        )
+        if not approved and ("2160" not in material or r["fullSeason"]):
+            return {"approval": {"action": "grab", "release": r}, "summary": public(r)}
+    now = time.time()
+    rows = qb()("torrents/info")
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS grabs(guid TEXT PRIMARY KEY,size INTEGER,created REAL,title TEXT)"
+    )
+    pending = 0
+    for row in con.execute("SELECT * FROM grabs"):
+        if row["guid"] == r["guid"] and now - row["created"] < 86400:
+            raise Refuse(
+                "Already submitted or pending. Check the queue before retrying."
+            )
+        if now - row["created"] < 600:
+            pending += row["size"]
+    reserve_space(r["size"], rows, pending, shutil.disk_usage(DATA).free)
+    with con:
+        con.execute(
+            "INSERT OR REPLACE INTO grabs VALUES(?,?,?,?)",
+            (r["guid"], r["size"], now, r["title"]),
+        )
+    # Never retry a write after a timeout. The manager may already have accepted it.
+    api(app, "release", body={"guid": r["guid"], "indexerId": r["indexerId"]})
+    return {"submitted": public(r), "status": "Check queue for progress."}
+
+
+def cleanup_plan(relative, rows):
+    p = relative_file(LIB, relative)
+    identity = file_id(p)
+    plan = dict(
+        action="cleanup",
+        path=relative,
+        identity=identity,
+        bytes_if_unlinked=p.stat().st_size if identity[-1] == 1 else 0,
+    )
+    if identity[-1] > 1:
+        matches = []
+        for row in rows:
+            content = row.get("content_path", "")
+            if not content.startswith("/data/downloads/"):
+                continue
+            q = DATA / content.removeprefix("/data/")
+            if q.is_dir() and q.resolve() == q:
+                require(
+                    not any(f.is_file() and f.samefile(p) for f in q.rglob("*")),
+                    "Shared or multi-file torrent. Review individual files manually.",
+                )
+            if q.is_file() and q.resolve() == q and q.samefile(p):
+                matches.append((row["hash"], str(q.relative_to(DATA))))
+        require(
+            len(matches) == 1 and identity[-1] == 2,
+            "Unidentified shared links. Review manually.",
+        )
+        plan.update(
+            torrent=matches[0][0], copy=matches[0][1], bytes_if_unlinked=identity[2]
+        )
+    return plan
+
+
+def monitoring(relative):
+    """Identify exactly the records affected. Refuse ambiguous matches."""
+    folder = Path(relative).parts[0]
+    kind = next((k for k, v in KINDS.items() if v[3] == folder), None)
+    require(kind, "Unknown library.")
+    app, _, entity, _ = KINDS[kind]
+    path = "/data/library/" + relative
+    if kind == "movie":
+        rows = [
+            x
+            for x in api(app, "movie")
+            if (x.get("movieFile") or {}).get("path") == path
+        ]
+    elif kind == "series":
+        entity = "episode"
+        rows = []
+        for series in api(app, "series"):
+            if not path.startswith(series["path"].rstrip("/") + "/"):
+                continue
+            ids = [
+                x["id"]
+                for x in api(app, "episodefile", {"seriesId": series["id"]})
+                if x.get("path") == path
+            ]
+            rows.extend(
+                x
+                for x in api(app, "episode", {"seriesId": series["id"]})
+                if x.get("episodeFileId") in ids
+            )
+    elif kind == "book":
+        rows = []
+        for author in api(app, "author"):
+            matches = api(
+                app, "bookfile", {"authorId": author["id"], "mediaType": "ebook"}
+            )
+            rows.extend(
+                api(app, "book/" + str(x["bookId"]))
+                for x in matches
+                if x.get("path") == path
+            )
+    else:
+        rows = []
+        for artist in api(app, "artist"):
+            if not path.startswith(artist["path"].rstrip("/") + "/"):
+                continue
+            matches = api(app, "trackfile", {"artistId": artist["id"]})
+            rows.extend(
+                api(app, "album/" + str(x["albumId"]))
+                for x in matches
+                if x.get("path") == path
+            )
+    require(rows, "No matching manager record. Review this file manually.")
+    return [
+        dict(
+            app=app,
+            entity=entity,
+            id=x["id"],
+            title=x.get("title"),
+            monitored=bool(x.get("ebookMonitored" if kind == "book" else "monitored")),
+        )
+        for x in rows
+    ]
+
+
+def preview(relative, client):
+    plan = cleanup_plan(relative, client("torrents/info"))
+    plan["unmonitor"] = monitoring(relative)
+    return plan
+
+
+def unmonitor(records):
+    for row in records:
+        if not row["monitored"]:
+            continue
+        app = row["app"]
+        endpoint = row["entity"] + "/" + str(row["id"])
+        item = api(app, endpoint)
+        field = "ebookMonitored" if row["entity"] == "book" else "monitored"
+        item[field] = False
+        api(app, endpoint, body=item, method="PUT")
+        require(
+            api(app, endpoint).get(field) is False,
+            "Could not verify monitoring change. Files retained.",
+        )
+
+
+def clean(plan):
+    client = qb()
+    require(
+        preview(plan["path"], client) == plan,
+        "Files or torrent changed. Request a new preview.",
+    )
+    # The installation uses manual-only searches. Refuse cleanup if RSS was enabled later.
+    folder = Path(plan["path"]).parts[0]
+    app = next((v[0] for v in KINDS.values() if v[3] == folder), None)
+    require(
+        app
+        and not any(
+            i.get("enableRss") or i.get("enableAutomaticSearch")
+            for i in api(app, "indexer")
+        ),
+        "Disable RSS and automatic searches and unmonitor the item before cleanup.",
+    )
+    p = relative_file(LIB, plan["path"])
+    unmonitor(plan["unmonitor"])
+    before = shutil.disk_usage(DATA).free
+    if "torrent" in plan:
+        q = relative_file(DATA, plan["copy"])
+        client("torrents/delete", hashes=plan["torrent"], deleteFiles="false")
+        require(
+            not any(t["hash"] == plan["torrent"] for t in client("torrents/info")),
+            "Torrent removal pending. No files removed. Inspect before retrying.",
+        )
+        require(
+            q.samefile(p) and file_id(p) == plan["identity"],
+            "File changed during cleanup.",
+        )
+        q.unlink()
+    p.unlink()
+    refresh = "Jellyfin refresh requested"
+    try:
+        cfg = settings()
+        http(
+            "http://" + cfg["jellyfin_host"] + ":8096/Library/Refresh",
+            b"",
+            {"X-Emby-Token": cfg["jellyfin_key"]},
+        )
+    except Exception:
+        refresh = "Refresh Jellyfin manually"
+    return dict(
+        removed=plan["path"],
+        free_space_change=shutil.disk_usage(DATA).free - before,
+        refresh=refresh,
+    )
+
+
+def execute(name, a):
+    check_mount()
+    con = db(BASE / "worker/media.sqlite")
+    if name == "approved":
+        if a["action"] == "cleanup":
+            return clean(a)
+        require(a["action"] == "grab", "Invalid action.")
+        return grab(con, a["release"], True)
+    if name == "catalogue":
+        from urllib.request import urlopen
+        from xml.etree import ElementTree as ET
+
+        url = "https://www.gutenberg.org/ebooks/search.opds/?" + urlencode(
+            {"query": a["term"]}
+        )
+        with urlopen(url, timeout=20) as response:
+            feed = ET.fromstring(response.read(2000000))
+        return [
+            dict(title=e.findtext("{*}title"), catalogue=e.findtext("{*}id"))
+            for e in feed.findall("{*}entry")[:20]
+        ]
+    if name == "queue":
+        return [
+            dict(
+                {
+                    k: t.get(k)
+                    for k in (
+                        "name",
+                        "progress",
+                        "eta",
+                        "dlspeed",
+                        "state",
+                        "amount_left",
+                    )
+                },
+                connected_seeders=t.get("num_seeds"),
+                connected_leechers=t.get("num_leechs"),
+                reported_seeders=t.get("num_complete"),
+                reported_leechers=t.get("num_incomplete"),
+            )
+            for t in qb()("torrents/info")
+        ]
+    if name == "files":
+        return [
+            str(p.relative_to(LIB))
+            for p in LIB.rglob("*")
+            if p.is_file()
+            and not p.is_symlink()
+            and p.suffix.lower()
+            in (
+                ".epub",
+                ".pdf",
+                ".mp4",
+                ".mkv",
+                ".avi",
+                ".m4v",
+                ".flac",
+                ".mp3",
+                ".m4a",
+                ".ogg",
+                ".opus",
+                ".wav",
+                ".webm",
+            )
+            and a.get("term", "").casefold() in str(p).casefold()
+        ][:100]
+    if name == "cleanup":
+        plan = preview(a["path"], qb())
+        return dict(approval=plan, summary=plan)
+    if name == "episodes":
+        return [
+            summary(x)
+            for x in api("sonarr", "episode", {"seriesId": int(a["series_id"])})
+        ]
+    if name == "track":
+        kind, x = take(con, a["selection"], "lookup")
+        return track(kind, x)
+    if name == "grab":
+        return grab(con, take(con, a["selection"], "release"))
+    kind = a["kind"]
+    require(kind in KINDS, "Choose movie, series, album or book.")
+    app, _, entity, _ = KINDS[kind]
+    params = {"mediaType": "ebook"} if kind == "book" else {}
+    if name == "lookup":
+        rows = api(app, entity + "/lookup", dict(params, term=a["term"]))
+        return [
+            dict(summary(x), selection=ticket(con, "lookup", [kind, x]))
+            for x in rows[:12]
+        ]
+    if name == "library":
+        return [
+            summary(x)
+            for x in api(app, entity, params)
+            if a.get("term", "").casefold() in str(summary(x)).casefold()
+        ][:80]
+    require(name == "releases", "Unsupported operation.")
+    params[("episode" if kind == "series" else entity) + "Id"] = int(a["item_id"])
+    rows = api(app, "release", params)
+    releases = [
+        release(kind, row)
+        for row in rows
+        if row.get("protocol") in ("torrent", 2) and row.get("guid")
+    ]
+    releases.sort(key=swarm_rank)
+    return [
+        dict(public(r), selection=ticket(con, "release", r, ttl=900))
+        for r in releases[:60]
+    ]
+
+
+if __name__ == "__main__":
+    try:
+        with (BASE / "worker/lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = execute(*json.load(sys.stdin))
+    except Exception as e:
+        result = {"error": safe_error(e)}
+    print(json.dumps(result))

@@ -7,7 +7,7 @@ This guide describes the repeatable baseline for a Raspberry Pi 4B (8 GB) runnin
 - Confirm the target device, Debian 13 Trixie Lite image, hostname, primary user, timezone, and storage.
 - Confirm Wi-Fi/Ethernet details, router DHCP reservation, local DNS/DHCP ownership, and recovery access.
 - Keep a second management path (Raspberry Pi Connect or local console) while changing networking.
-- The current baseline only runs Tailscale. Reassess data backups before adding a stateful service.
+- Use the homelab runbook for private application backups.
 
 ## Image and first boot
 
@@ -16,7 +16,7 @@ This guide describes the repeatable baseline for a Raspberry Pi 4B (8 GB) runnin
 3. Boot on a trusted network. Confirm the reserved address from the router and verify you can reconnect after a reboot.
 4. Update the OS and reboot if required. Confirm the machine is healthy before installing services.
 5. Enable key-based SSH from the Mac, test a second login using the key, then disable password SSH only after confirming key access works.
-6. Install Tailscale using [the Tailscale runbook](../tailscale/README.md) and local ignored settings. Do not install Docker for the current baseline.
+6. Install Tailscale using [the Tailscale runbook](../tailscale/README.md) and local ignored settings. Verify routing before installing Docker through the [homelab runbook](../homelab/README.md).
 7. Approve the subnet route and exit-node capability in the Tailscale admin console, then verify access from a remote client.
 
 ## Remote access

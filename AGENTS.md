@@ -1,5 +1,9 @@
 # Codex instructions for this repository
 
+**Do not assume. Ask me.** Verify discoverable facts first. Ask the owner
+about unresolved preferences, permissions and consequential decisions.
+Preserve confirmed choices until the owner changes them.
+
 ## Mission
 
 Maintain the Raspberry Pi 4B (8 GB) setup so a fresh Raspberry Pi OS installation can be rebuilt from documented, reviewed steps. Keep this repository understandable to a future maintainer who has not seen the current chat.

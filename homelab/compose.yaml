@@ -1,0 +1,89 @@
+name: homelab
+x-media: &media
+  platform: linux/arm64
+  restart: "on-failure:5"
+  environment: &ids
+    PUID: "11001"
+    PGID: "11001"
+    TZ: Asia/Kolkata
+x-data: &data
+  type: bind
+  source: /srv/media/data
+  target: /data
+  bind: {create_host_path: false}
+services:
+  hermes:
+    image: ${HERMES_IMAGE:?use images.lock}
+    platform: linux/arm64
+    restart: unless-stopped
+    networks: [assistant]
+    command: [gateway, run]
+    ports: ["127.0.0.1:18642:8642"]
+    environment:
+      HERMES_UID: "11002"
+      HERMES_GID: "11002"
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_PORT: "8642"
+    volumes:
+      - /var/lib/homelab/hermes:/opt/data
+      - /opt/homelab/bridge:/bridge:ro
+      - /run/homelab:/bridge/socket:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1',8642),3).close()"]
+      interval: 30s
+      start_period: 90s
+  jellyfin:
+    <<: *media
+    image: ${JELLYFIN_IMAGE:?use images.lock}
+    user: "11001:11001"
+    ports: ["${JELLYFIN_BIND:-127.0.0.1}:8096:8096"]
+    volumes:
+      - /var/lib/homelab/jellyfin:/config
+      - /var/lib/homelab/cache:/cache
+      - type: bind
+        source: /srv/media/data/library
+        target: /library
+        read_only: true
+        bind: {create_host_path: false}
+  qbittorrent:
+    <<: *media
+    image: ${QBITTORRENT_IMAGE:?use images.lock}
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      <<: *ids
+      WEBUI_PORT: "8080"
+    volumes:
+      - /var/lib/homelab/qbittorrent:/config
+      - type: bind
+        source: /srv/media/data/downloads
+        target: /data/downloads
+        bind: {create_host_path: false}
+  prowlarr:
+    <<: *media
+    image: ${PROWLARR_IMAGE:?use images.lock}
+    ports: ["127.0.0.1:9696:9696"]
+    volumes: [/var/lib/homelab/prowlarr:/config]
+  radarr:
+    <<: *media
+    image: ${RADARR_IMAGE:?use images.lock}
+    ports: ["127.0.0.1:7878:7878"]
+    volumes: [/var/lib/homelab/radarr:/config, *data]
+  sonarr:
+    <<: *media
+    image: ${SONARR_IMAGE:?use images.lock}
+    ports: ["127.0.0.1:8989:8989"]
+    volumes: [/var/lib/homelab/sonarr:/config, *data]
+  lidarr:
+    <<: *media
+    image: ${LIDARR_IMAGE:?use images.lock}
+    ports: ["127.0.0.1:8686:8686"]
+    volumes: [/var/lib/homelab/lidarr:/config, *data]
+  chaptarr:
+    <<: *media
+    image: ${CHAPTARR_IMAGE:?use images.lock}
+    environment: {PUID: "11001", PGID: "11001", APP_UID: "11001", APP_GID: "11001", TZ: Asia/Kolkata}
+    ports: ["127.0.0.1:8789:8789"]
+    volumes: [/var/lib/homelab/chaptarr:/config, *data]
+networks:
+  assistant: {}

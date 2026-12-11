@@ -16,7 +16,15 @@ Run:
 ./scripts/check-repo.sh
 ```
 
-The checks are intentionally local and read-only. Compose files are validated with `docker compose config` when Docker Compose is available. On hosts without Docker, the script reports that Compose validation was skipped; validate the changed service on the Pi before deployment.
+The checks validate Git hygiene, shell syntax and Python tests. The script also validates Compose files when the Docker Compose plugin is present. GitHub runs the same suite on pushes and pull requests. The workflow uses sample configuration and requires no Pi access or credentials.
+
+## Live acceptance checks
+
+- Confirm the USB mount. Verify each manager uses its assigned qBittorrent category and has Sequential Order enabled.
+- Test one permitted download of each media type. Confirm it completes, imports into the intended library and plays. Check for Direct Play on the TV and test Tailscale playback from outside the home network.
+- Send `/health` in the private Telegram chat. Then ask for free disk space in ordinary language to check the model and MCP path. If host commands are enabled, verify one harmless command through the owner approval flow.
+- Confirm LAN management pages prompt for sign-in and the private Hermes API stays on loopback.
+- Save a verified private backup after significant changes. See the [homelab runbook](../homelab/README.md) for backup and restore.
 
 ## Deployment record
 

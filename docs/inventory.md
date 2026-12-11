@@ -9,11 +9,29 @@ This file intentionally omits private hostnames, usernames, LAN prefixes, Tailsc
 | Hardware | Raspberry Pi 4B, 8 GB | Confirmed |
 | OS | Debian GNU/Linux 13 (Trixie), Lite/headless, ARM64 | Verified over SSH |
 | Network | Wi-Fi to an OpenWrt router with a DHCP reservation | Confirmed |
-| Active service scope | Tailscale only | Confirmed |
+| Active service scope | Native Tailscale and staged container services | See dated rollout below |
 | Remote access goal | Access the home subnet and offer an optional exit node | Confirmed |
-| Data backups | No application-data backups needed currently; configuration is maintained in this repository | Confirmed |
+| Data backups | Private configuration and state archives on the owner’s Mac. Media backups are separate | Confirmed |
 | Tailscale | 1.106.4 installed; service active; subnet route and exit-node capability approved | Verified over SSH |
-| Docker | Not installed | Verified over SSH |
+| Docker | Docker Engine and Compose installed | Verified over SSH |
+
+## 2026-12-10 rollout
+
+Verified over SSH on the Pi. The 14.5 GiB system card holds Docker and application state. The 15.2 GiB USB partition was reformatted with explicit permission and mounted as ext4 by UUID at /srv/media. The Docker installation preserved IPv4 and IPv6 forwarding policies. Tailscale reported online and exit-node capability after installation. Test actual subnet and exit-node traffic from a remote device separately.
+
+The [homelab runbook](../homelab/README.md) covers the staged services, private account setup, storage limits and rollback. A configured service requires both a running container and completed onboarding.
+
+## 2026-12-11 deployment checks
+
+All eight pinned ARM64 containers started. The system card had about 3 GiB available after installation and the USB media volume had about 15 GiB available. The media mount unit and boot guard are active. The administration pages and initial Jellyfin wizard are bound to loopback. Owner-created accounts, provider authentication, download-client credentials and playback tests are separate onboarding steps.
+
+Radarr and Sonarr have a 4K profile permitting explicit 1080p fallback. Lidarr uses album requests. Chaptarr has an ebook-only root and an EPUB/PDF profile. All four roots reported accessible. Knaben passed the interactive feed tests for each manager. YTS passed for Radarr. RSS and automatic searches are off. Keep failed or unverified sources disabled.
+
+Telegram onboarding and Hermes model access were verified. Hermes is healthy with 13 MCP tools, including a host-command approval tool. The six management pages respond over the physical LAN and require authentication. The Mac setup tunnel was closed. The owner skipped Kindle delivery.
+
+All four managers use qBittorrent with sequential download mode enabled. A completed 4K movie was hardlinked and registered by Radarr after the free-space precheck blocked automatic import. The Jellyfin catalog now contains a movie. TV Direct Play, remote Tailscale playback and end-to-end series, album and ebook imports still need acceptance checks. An online configuration and SQLite snapshot was verified on the owner’s Mac.
+
+Metadata lookups returned film, series, album, ebook and Gutenberg catalogue results. Prowlarr returned English, Hindi and Punjabi search results. Coverage varies by title and date. Include the internal hostname `prowlarr` when using a custom Prowlarr hostname list.
 
 ## Repository services
 
@@ -30,7 +48,7 @@ This file intentionally omits private hostnames, usernames, LAN prefixes, Tailsc
 - Keep Tailscale admin console and Raspberry Pi Connect/local console access available during routing changes.
 - The Pi reports that some tailnet peers advertise routes while route acceptance is disabled on the Pi. Leave route acceptance off unless the Pi itself needs to reach another peer's advertised subnet.
 - Tailscale warned that UDP GRO forwarding is suboptimally configured on the Wi-Fi interface. This is a throughput note; no interface tuning has been applied.
-- Revisit application-data backups before adding a stateful service.
+- Keep verified private backups before updates and migrations.
 
 ## Repository security follow-up
 

@@ -1,0 +1,25 @@
+name: Repository checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check prerequisites
+        run: |
+          command -v rg || (sudo apt-get update && sudo apt-get install -y ripgrep)
+          docker compose version
+          python3 --version
+      - name: Validate the repository
+        run: ./scripts/check-repo.sh

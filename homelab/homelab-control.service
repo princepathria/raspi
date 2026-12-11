@@ -1,0 +1,17 @@
+[Unit]
+Description=Private Telegram and restricted local Hermes tools
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+WorkingDirectory=/opt/homelab
+ExecStart=/usr/bin/python3 /opt/homelab/control.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

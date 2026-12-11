@@ -1,0 +1,96 @@
+# Pi media and Hermes runbook
+
+Use a headless ARM64 Debian 13 Pi with an independent console and working Tailscale. Keep private settings on the host. The installer never formats storage automatically.
+
+## Recovery before installation
+
+On the Mac use umask 077 and a dated directory under ~/PiBackups. Stream a root tar archive over verified SSH containing /etc/fstab, /etc/apt, /etc/sysctl.d, /etc/systemd/system and /var/lib/tailscale/tailscaled.state. Verify with tar -tzf and record a SHA-256. Protect this archive like a login credential. Record forwarding policies and Tailscale status. Back up any wanted USB contents separately before authorising erasure.
+
+To roll back, stop the new services first. Preserve the state directory and media. Unmount /srv/media only after all writers have stopped, restore the previous fstab entry and reload systemd. Formatting cannot be undone by the configuration backup. Disable Docker and its socket if newly installed and no other workloads need them. Remove only newly installed packages and Docker repository settings after review. Check both forwarding policies, SSH, Tailscale routes and exit-node access against the baseline. Restore individual files from a private extracted backup only when needed. Never start two machines with the same Tailscale identity.
+
+## Host setup
+
+Run as root from this directory on the Pi. Run ./install-docker.sh for a clean host. It verifies the Docker signing fingerprint and keeps forwarding enabled. For a disposable, unmounted FAT USB partition, ./prepare-usb.sh DEVICE CURRENT_UUID ERASE-CURRENT_UUID explicitly destroys that partition. Check lsblk and back up first. For an existing ext4 drive, mount by UUID at /srv/media and preserve its contents.
+
+## Deploy and verify
+
+From this folder on the Mac, run `./sync.sh YOUR_SSH_ALIAS` to copy reviewed files to /opt/homelab on the Pi. It excludes private state. Use a trusted checkout because the host runs root-owned code. Review changes before syncing updates. For a new install run the following in a root shell on the Pi, one stage at a time.
+
+```sh
+cd /opt/homelab
+./install-docker.sh
+./init.sh
+python3 service.py hermes
+# After the USB is mounted and verified
+./init.sh media
+./install-units.sh
+python3 service.py jellyfin qbittorrent prowlarr radarr sonarr lidarr chaptarr
+./install-units.sh
+python3 configure.py keys roots indexers feeds
+./stack ps
+```
+
+The deployer checks the expected UUID, pulls one pinned ARM64 image at a time and probes its HTTP endpoint. It records only healthy media services in /etc/homelab/enabled. If a service fails, inspect its local logs, resolve the cause and resume with that name. The final unit installation activates the mount dependency for the deployed subset. Docker handles crash retries. The boot unit validates the mounted drive before starting media after reboot. Hermes can start independently. Check forwarding and Tailscale after Docker updates.
+
+A 2 GiB system reserve and per-image headroom protect the small system card during installation. If blocked, take a verified backup, confirm a larger system card and migration window, then reinstall on the larger card or migrate the stopped system. Preserve the media UUID and never boot duplicate Tailscale identities. Recheck storage after updates. Runtime data can still grow. Disable large preview generation, automatic upgrades and unnecessary scans. Keep the cache under observation.
+
+Docker images are pinned in images.lock. Review release notes and the output of `python3 images.py` before updating pins. Never redirect it over the current lock during resolution. Save the prior lock and matching state before upgrades. Use `python3 service.py NAME` to redeploy one reviewed image. Verify the HTTP response and a real operation.
+
+## Private owner setup
+
+Use a private interactive SSH terminal on the Pi. Never send tokens, device codes or passwords through chat. Each command below runs from /opt/homelab. Credentials remain outside the checkout. The Mac can be switched off after onboarding.
+
+1. Run `sudo ./onboarding.sh account`. Enter an OpenRouter key with a spending limit appropriate to a free-only fallback. Choose OpenAI Codex in Hermes and finish ChatGPT device authentication. Verify the primary model and free fallback with a harmless tool request. The free router can change upstream providers. Check account eligibility, privacy and rate limits.
+2. Create a dedicated Telegram bot with BotFather. Disable group joining. Obtain your numeric user ID privately. Run `sudo ./onboarding.sh telegram`. Verify the displayed bot and owner before enabling polling. Only this bridge may poll that bot. Leave Hermes native Telegram disabled. Send /health and then ask Hermes for disk usage. The first checks the bridge and the second checks model and MCP access.
+3. For Kindle, approve your sender in Amazon Personal Document Settings. Run `sudo ./onboarding.sh kindle` with the implicit-TLS SMTP details, app password, destination and provider size limit. Keep a local original. Send a permitted test book explicitly.
+4. On the Mac run `./tunnel.sh YOUR_SSH_ALIAS` from the homelab folder. Keep that terminal open. Open the links below for installed services. Choose your own unique local passwords. Disable anonymous and external access. Leave administrative ports bound to loopback.
+5. Finish the library and download settings below. Run `sudo ./onboarding.sh media` to enter your qBittorrent credentials, optionally supply a Jellyfin refresh API key and retain configured profiles or select missing profile IDs. It reads manager keys locally. Repeat after installing additional managers.
+6. Run `sudo ./onboarding.sh link` to set download folders and categories, test known public sources and link working feeds. Only interactive searches are enabled. Re-run after adding sources or managers. Review skipped tests in the web UIs. Keep RSS and automatic searches disabled to preserve the storage and approval rules.
+7. Once Jellyfin authentication is complete run `sudo ./onboarding.sh publish` with the Pi's reserved LAN address. This recreates Jellyfin, briefly interrupting playback. Use http://PI-LAN-ADDRESS:8096 on the TV and through Tailscale's existing subnet route. Use only trusted LANs for this HTTP endpoint. Do not forward ports. The Jellyfin tunnel URL stops working after rebinding.
+
+| Setup page on the Mac | Required settings |
+| --- | --- |
+| [Jellyfin](http://127.0.0.1:18096) | Create the administrator and normal viewer. Add Movies, Shows, Music and Books at /library/movies, /library/tv, /library/music and /library/books. Set original audio and English subtitles. Test Direct Play. |
+| [qBittorrent](http://127.0.0.1:8080) | Read the temporary password privately with `sudo ./stack logs qbittorrent`. Change the admin login immediately. Leave authentication enabled and disable UPnP. Use /data/downloads and /data/downloads/incomplete. Never use the default /downloads directory. |
+| [Prowlarr](http://127.0.0.1:19696) | Set authentication, including for local requests. Inspect public indexers after linking. Test searches by language and category. |
+| [Radarr](http://127.0.0.1:17878) | Set authentication. Verify /data/library/movies. Allow 2160p and 1080p, prefer 2160p and disable upgrades. |
+| [Sonarr](http://127.0.0.1:18989) | Set authentication. Verify /data/library/tv and the same quality policy. |
+| [Lidarr](http://127.0.0.1:18686) | Set authentication. Verify /data/library/music and select album metadata and quality profiles. Disable catalogue monitoring. |
+| [Chaptarr](http://127.0.0.1:18789) | Set authentication. Configure ebooks only at /data/library/books with EPUB and PDF enabled. Disable author-wide monitoring. |
+
+Enable completed download handling and hardlinks in all managers. Keep seeding copies until deliberate cleanup. Test each root, client and feed. Avoid automatic searches, manual Web UI downloads and unmanaged writes that bypass the bridge's space checks. The 512 MiB media reserve accounts for reported outstanding torrent bytes and recent submissions. Unknown sizes are refused. A reported size is an estimate. Monitor actual space during downloads.
+
+If you set a custom Allowed Hosts list in Prowlarr, include the exact hostname `prowlarr` so the managers can reach it over the Compose network. A feed test showing HTTP 400 “Invalid Hostname” while Prowlarr search works directly indicates a hostname mismatch. Keep the other entries and retest the feeds after saving.
+
+The downloader-link step enables sequential mode in all four managers, including previously linked clients. It applies to new downloads they send. Early playback requires a player that can read the incomplete file and enough downloaded data to stay ahead. Jellyfin reads the finished library media.
+
+If Radarr reports **Not enough free space**, verify the download is complete and that the source and library share the same filesystem. Radarr can require space for a full copy during its precheck. Keep that check enabled. For a verified single-file download, the media user can create a hardlink in the matching movie folder without consuming space for a second copy. Preserve the source, rescan the movie in Radarr, then run a Jellyfin library scan. Confirm Jellyfin has a Movies library at `/library/movies` and update its refresh API key if it returns HTTP 401.
+
+## Operations and recovery
+
+The host controller exposes a Unix socket to Hermes and a fixed set of operations. Media work runs as UID 11001. Hermes uses UID 11002 with its own Docker network, a private API key, no Docker socket and no media mount. Keep those IDs dedicated. Hermes uses its general tools inside the container. Routine Telegram administration uses the host controller, including service operations, non-removing package upgrades and reboot. Deployment uses the reviewed Compose configuration and pinned images. The optional host shell lets the owner approve one exact root command at a time in the private Telegram chat. Its output stays out of the model conversation. Enable it locally with a root-owned /etc/homelab/host-admin.enabled marker. Remove the marker to disable new and pending host shell commands. Review the command and expanded arguments before approving, especially scripts that fetch or run other code.
+
+Use `sudo ./onboarding.sh status`, `sudo systemctl status homelab-control homelab-media` and local logs. Do not share raw logs. Before Telegram onboarding the control service accepts only MCP health checks. For an emergency stop use `sudo systemctl disable --now homelab-control`. Rotate exposed credentials. To pause media across boots, disable and stop homelab-media and stop any individually started media containers. Never delete volumes as part of ordinary rollback.
+
+For an online snapshot run `./snapshot.sh YOUR_SSH_ALIAS` from the Mac. It saves private configuration and individually verified SQLite copies. It excludes media and caches. The databases can represent slightly different times. Repeat after onboarding.
+
+For a consistent state backup, arrange a brief interruption and run `./backup.sh YOUR_SSH_ALIAS` on the Mac. It stops running services, archives configuration and app state, restarts the previous set and verifies archive readability. Protect the Mac with disk encryption. This is separate from the pre-install archive. Neither includes library files. Back those up separately if wanted.
+
+Restore by checking the archive hash, extracting privately to staging, stopping affected services and preserving the current state. Restore matching /etc/homelab, /opt/homelab and /var/lib/homelab files with numeric owners, review the mount UUID and reinstall units. Invalidate outstanding approvals before restarting the controller. Verify credentials, local login, mount checks and playback. Never blindly replace fstab on another system.
+
+Run `python3 -m unittest discover -s tests` from the checkout's homelab folder and `./scripts/check-repo.sh` from the repo root. Verify a permitted movie, episode, album and ebook end to end. Check refusal of an unauthorised chat, stale approval, duplicate send and missing volume. Arrange confirmation before interrupting services to test reboot, removal or restore. See the [owner guide](../docs/media.md) for client and migration details.
+
+
+## Current installation handoff
+
+The deployment already ran the installer, created all four manager roots and selected profiles. After creating your own logins run `ssh -t HOST sudo /opt/homelab/finish.sh` from the Mac. Replace HOST with your SSH alias. The wizard lets you skip or repeat individual stages. Leave those paths and profiles in place. Complete your own service logins through the tunnel. For each manager require authentication even on local connections. On first use, qBittorrent's login is admin with the temporary password in the Pi's private container log. Set a permanent password before linking. The Pi needs the finished downloader credentials through the media onboarding command. Never put them in a shell command or this repository.
+
+For the initial Mac tunnel, substitute the verified SSH alias for HOST in `ssh -S "$HOME/PiBackups/HOST/setup.sock" -O exit HOST` on the owner’s Mac. If disconnected, reopen with the foreground tunnel script and use Ctrl-C to close it. Keep the private tunnel open only during setup or administration.
+
+## Direct management from the home LAN
+
+After all six web logins are set up, run `sudo python3 /opt/homelab/publish_lan.py PI_LAN_IP LAN_INTERFACE` on the Pi. Use the reserved IPv4 address and the physical interface carrying the home network. The helper saves previous authentication settings in a private directory under /var/backups, requires authentication for the managers and disables qBittorrent login bypasses. The systemd sockets forward only traffic received on the selected interface to the existing loopback ports. Docker and the active transfers continue running.
+
+Use the Pi LAN address with the usual ports. qBittorrent uses 8080, Prowlarr 9696, Radarr 7878, Sonarr 8989, Lidarr 8686 and Chaptarr 8789. From another LAN machine, verify each web login and confirm anonymous API requests are rejected before dropping the SSH tunnel. The management pages use HTTP on the home network. Keep router port forwarding disabled. The private Hermes API stays on loopback.
+
+To turn off direct management access, run `sudo systemctl disable --now homelab-lan@{8080,9696,7878,8989,8686,8789}.socket`. If immediate disconnection is needed, also stop the corresponding `.service` instances to close established proxy sessions. The original service logins and SSH tunnel continue to work. Review the saved authentication values before restoring any weaker settings.

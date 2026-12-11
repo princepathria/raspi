@@ -17,8 +17,8 @@ if git ls-files | rg '(^|/)(site\.env|inventory\.local\.md|ssh-access\.local\.md
   fail "private operator settings are tracked by Git"
 fi
 
-if rg -n --hidden --glob '!.git/**' --glob '!scripts/check-repo.sh' --glob '!.env.example' --glob '!*.db' --glob '!*.sqlite*' \
-  'OPENCLAW_TOKEN=[^$[:space:]]|TS_AUTHKEY=[^$[:space:]]|-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----' .; then
+if rg -q --hidden --glob '!.git/**' --glob '!scripts/check-repo.sh' --glob '!*.env.example' --glob '!*.local.md' --glob '!*.db' --glob '!*.sqlite*' -- \
+  'OPENCLAW_TOKEN=[^$[:space:]]|TS_AUTHKEY=[^$[:space:]]|OPENROUTER_API_KEY=sk-or-|[0-9]{8,12}:[A-Za-z0-9_-]{30,}|-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----' .; then
   fail "possible hard-coded secret found"
 fi
 
@@ -33,6 +33,7 @@ elif command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1
   validation_env="$(mktemp)"
   trap 'rm -f "$validation_env"' EXIT
   printf 'OPENCLAW_TOKEN=validation-placeholder\n' > "$validation_env"
+  cat homelab/images.lock >> "$validation_env"
   for file in "${compose_files[@]}"; do
     dir="$(dirname "$file")"
     printf 'Checking Compose: %s\n' "$file"
@@ -43,3 +44,11 @@ else
 fi
 
 printf 'PASS: repository hygiene checks\n'
+
+for script in scripts/*.sh homelab/*.sh homelab/stack; do
+  bash -n "$script"
+done
+(
+  cd homelab
+  python3 -B -m unittest discover -s tests
+)

@@ -14,7 +14,7 @@ This repository is being brought under active maintenance. Treat it as the sourc
 
 ## Current scope
 
-Tailscale is the only service in the current setup scope. The repo also contains older Pi-hole, Homebridge, OpenClaw, Watchtower, Beaver Habits, and dnscrypt-proxy files; they are parked and must not be deployed as part of the baseline. See [the Tailscale runbook](tailscale/README.md) and [verified inventory](docs/inventory.md).
+The active project covers native Tailscale and the [containerised media and Hermes stack](homelab/README.md). See the [owner guide](docs/media.md) for playback, Telegram, books and indexers. The repo also contains older Pi-hole, Homebridge, OpenClaw, Watchtower, Beaver Habits, and dnscrypt-proxy files; they are parked and must not be deployed as part of the baseline. See [the Tailscale runbook](tailscale/README.md) and [verified inventory](docs/inventory.md).
 
 ## Install Tailscale
 
@@ -35,7 +35,7 @@ Run `./scripts/check-repo.sh` before submitting configuration changes. The scrip
 ## Repository layout
 
 - `docs/` — install, recovery, inventory, and maintenance procedures.
-- `scripts/` — local checks and future, reviewed setup automation.
+- `scripts/` — local checks and Tailscale setup automation.
 - Service directories — service-specific configuration and operational notes.
 
 ## Pi access

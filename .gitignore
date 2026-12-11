@@ -24,3 +24,7 @@ pi-hole/etc/dnsmasq.d/
 .DS_Store
 *.bak
 *.swp
+__pycache__/
+*.pyc
+.ruff_cache/
+homelab/local/

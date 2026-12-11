@@ -1,0 +1,20 @@
+[Unit]
+Description=Verified Pi media volume and services
+Requires=docker.service
+BindsTo=srv-media.mount
+After=docker.service srv-media.mount network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/homelab/enabled
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/homelab
+Environment=BOOT=1
+ExecStart=/bin/sh -ec 'python3 service.py $(cat /etc/homelab/enabled)'
+ExecStop=/opt/homelab/stack stop jellyfin qbittorrent prowlarr radarr sonarr lidarr chaptarr
+TimeoutStartSec=30min
+TimeoutStopSec=3min
+
+[Install]
+WantedBy=multi-user.target

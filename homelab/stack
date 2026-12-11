@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+opts=(--env-file images.lock)
+if [[ -f /etc/homelab/compose.env ]]; then opts+=(--env-file /etc/homelab/compose.env); fi
+exec docker compose "${opts[@]}" "$@"
