@@ -10,6 +10,7 @@ ETC = Path("/etc/homelab")
 MEDIA = Path("/srv/media")
 DATA = MEDIA / "data"
 LIB = DATA / "library"
+SYSTEM_RESERVE = 2 * 1024**3
 PORTS = dict(
     jellyfin=8096,
     qbittorrent=8080,
@@ -67,6 +68,12 @@ def check_mount():
     actual = subprocess.check_output(
         ["findmnt", "-n", "-o", "UUID", "-M", str(MEDIA)], text=True
     ).strip()
+    fsroot = ETC / "media.fsroot"
+    if fsroot.exists():
+        actual_root = subprocess.check_output(
+            ["findmnt", "-n", "-o", "FSROOT", "-M", str(MEDIA)], text=True
+        ).strip()
+        require(actual_root == fsroot.read_text().strip(), "Unexpected media mount root.")
     require(
         expected
         and actual == expected
@@ -127,3 +134,21 @@ def relative_file(root, relative):
 def file_id(p):
     s = p.stat()
     return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_nlink]
+
+
+def profile():
+    path = ETC / "profile.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    # Preserve the release policy of installs created by the original runbook.
+    return {"quality": 2160, "fallback": 1080, "formats": ["EPUB", "PDF"]}
+
+
+def compose_settings():
+    path = ETC / "compose.env"
+    if not path.exists():
+        return {}
+    return dict(
+        line.split("=", 1) for line in path.read_text().splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    )

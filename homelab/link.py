@@ -30,11 +30,14 @@ def create(app, endpoint, obj):
     return api(app, endpoint, body=obj)
 
 
-def indexers():
+def indexers(selected=None):
+    selected = CANDIDATES if selected is None else set(selected)
+    seen = set()
     existing = {i.get("definitionName", "").lower() for i in api("prowlarr", "indexer")}
     for item in api("prowlarr", "indexer/schema"):
         key = item.get("definitionName", "").lower()
-        if key not in CANDIDATES or key in existing:
+        seen.add(key)
+        if key not in selected or key in existing:
             continue
         if item.get("indexerUrls"):
             field(item, "baseUrl", item["indexerUrls"][0])
@@ -44,13 +47,15 @@ def indexers():
             print(key, "passed and added")
         except Exception as e:
             print(key, "skipped", safe_error(e))
+    for name in sorted(selected - seen - existing):
+        print(name, "unavailable in the installed Prowlarr catalogue")
     print(
         "Configured public sources:",
         [i["name"] for i in api("prowlarr", "indexer") if i.get("enable")],
     )
 
 
-def downloads():
+def downloads(verify=False):
     client = qb()
     prefs = dict(
         save_path="/data/downloads/",
@@ -111,6 +116,11 @@ def downloads():
         ):
             field(existing, "sequentialOrder", True)
             api(app, f"downloadclient/{existing['id']}", body=existing, method="PUT")
+        if verify:
+            client_settings = next(c for c in api(app, "downloadclient") if c["name"] == "Pi qBittorrent")
+            for k, v in settings()["qb"].items():
+                field(client_settings, k, v)
+            api(app, "downloadclient/test", body=client_settings)
         print(app, "download client configured")
 
 

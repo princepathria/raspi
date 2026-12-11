@@ -18,12 +18,14 @@ if [[ "${ID:-}" != debian || "${VERSION_CODENAME:-}" != trixie ]]; then
 fi
 
 : "${TAILSCALE_HOSTNAME:?Set TAILSCALE_HOSTNAME in the ignored tailscale/site.env file}"
-: "${TAILSCALE_ADVERTISE_ROUTES:?Set TAILSCALE_ADVERTISE_ROUTES in the ignored tailscale/site.env file}"
+: "${TAILSCALE_ADVERTISE_ROUTES?Set TAILSCALE_ADVERTISE_ROUTES (empty for node-only access)}
+exit_node=${TAILSCALE_EXIT_NODE:-true}
+[[ $exit_node == true || $exit_node == false ]]"
 if [[ ! "$TAILSCALE_HOSTNAME" =~ ^[[:alnum:]][[:alnum:]-]*$ ]]; then
   printf 'Invalid TAILSCALE_HOSTNAME value.\n' >&2
   exit 1
 fi
-if [[ ! "$TAILSCALE_ADVERTISE_ROUTES" =~ ^[[:xdigit:]:.,/]+$ ]]; then
+if [[ -n "$TAILSCALE_ADVERTISE_ROUTES" && ! "$TAILSCALE_ADVERTISE_ROUTES" =~ ^[[:xdigit:]:.,/]+$ ]]; then
   printf 'Invalid TAILSCALE_ADVERTISE_ROUTES value.\n' >&2
   exit 1
 fi
@@ -52,7 +54,7 @@ for pair in "$key_file:$tmpdir/tailscale.gpg" "$repo_file:$tmpdir/tailscale.list
   fi
 done
 
-if [[ -e "$sysctl_file" ]] && ! cmp -s "$sysctl_file" "$tmpdir/99-tailscale.conf"; then
+if [[ -n "$TAILSCALE_ADVERTISE_ROUTES" || "$exit_node" == true ]] && [[ -e "$sysctl_file" ]] && ! cmp -s "$sysctl_file" "$tmpdir/99-tailscale.conf"; then
   printf 'Existing sysctl config differs; inspect before replacing: %s\n' "$sysctl_file" >&2
   exit 1
 fi
@@ -63,12 +65,14 @@ install -m 0644 "$tmpdir/tailscale.list" "$repo_file"
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y tailscale
 
-install -m 0644 "$tmpdir/99-tailscale.conf" "$sysctl_file"
-sysctl -p "$sysctl_file"
+if [[ -n "$TAILSCALE_ADVERTISE_ROUTES" || "$exit_node" == true ]]; then
+  install -m 0644 "$tmpdir/99-tailscale.conf" "$sysctl_file"
+  sysctl -p "$sysctl_file"
+fi
 systemctl enable --now tailscaled
 
-printf '\nTailscale is installed. The next command will authenticate this device and advertise the configured route and exit-node capability.\n'
+printf '\nTailscale is installed. Follow the sign-in link on this computer if Tailscale requests authentication. Approve any requested routing capabilities in the admin console.\n'
 tailscale up \
   --hostname="$TAILSCALE_HOSTNAME" \
   --advertise-routes="$TAILSCALE_ADVERTISE_ROUTES" \
-  --advertise-exit-node
+  --advertise-exit-node="$exit_node"

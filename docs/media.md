@@ -1,8 +1,10 @@
 # Using the Pi library
 
-The 43-inch OnePlus Y1S Pro is the main screen. Use Jellyfin for Android TV in place of native PS5 playback. On iPhone and iPad use Jellyfin or Swiftfin for video, Finamp for music and Apple Books for downloaded EPUB or PDF files. On Mac use Jellyfin desktop or the browser. Add the same Pi LAN address on Tailscale through the existing approved subnet route. Keep the router closed to unsolicited inbound traffic.
-
-Prefer 2160p, original audio and English text subtitles. Ask before substituting a dub, a different edition or 1080p. Check the Jellyfin dashboard during playback for Direct Play or a compatible remux. The Pi 4 is unsuitable for demanding video transcoding. Verify the TV, Wi-Fi, browser, phone and remote uplink with actual samples. Disable video transcoding for normal viewers if a client keeps triggering it. Select a compatible file or client when codecs, HDR or subtitles require conversion.
+Use the Jellyfin client on your playback device. Use the server URL listed by
+the installer. Check the Jellyfin dashboard for Direct Play or a compatible
+remux. A Pi 4 has limited capacity for video transcoding. Choose formats your
+clients can decode directly. Set preferred quality, languages and book formats
+in the setup profile.
 
 ## Telegram
 
@@ -18,11 +20,10 @@ Request cleanup by exact local file. The assistant previews matching manager rec
 
 ## Sources
 
-[Prowlarr's catalogue](https://github.com/Servarr/Wiki/blob/master/prowlarr/supported-indexers.md) lists Internet Archive, EBookBay, 1337x, Knaben, EZTV, YTS and Torrent Downloads. Run the indexer tests from the Pi. A listed definition does not prove accessibility, coverage or permission. Use authorised material only. Direct BitTorrent exposes your public IP to peers. Do not configure port forwarding or disable TLS checks to fix failing sources.
-
-Test English, Hollywood, British, Hindi and Punjabi examples including alternate spellings. No reliable public Punjabi specialist was verified. Leave private DesiTorrents, BwTorrents, TmGHuB, DesiGaane, MyAnonamouse and Bibliotik disabled. MVGroup also requires additional access. Ask before adding memberships.
-
-For books try the Project Gutenberg catalogue tool, [Standard Ebooks](https://standardebooks.org/), [Internet Archive](https://archive.org/) and [Open Library](https://openlibrary.org/) for discovery. Import permitted DRM-free titles manually when torrent feeds have no matching books. Preserve lending rules. Check Lidarr metadata lookup and Chaptarr edition matching before relying on unattended imports.
+Choose Prowlarr sources you are authorized to use. An indexer definition does
+not establish accessibility, coverage or permission. Test searches for
+representative titles from each selected library. Use only permitted material.
+Direct BitTorrent exposes the client's public IP to peers.
 
 ## Future laptop
 

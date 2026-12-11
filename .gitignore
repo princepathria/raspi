@@ -28,3 +28,7 @@ __pycache__/
 *.pyc
 .ruff_cache/
 homelab/local/
+
+# Private setup preferences and operator notes
+setup.local.json
+docs/*.local.md

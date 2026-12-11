@@ -27,7 +27,8 @@ def keys():
     save(ETC / "media.json", json.dumps(cfg), 11001)
 
 
-def profile(app):
+def profile(app, policy=None):
+    policy = policy or {"quality": 2160, "fallback": 1080, "formats": ["EPUB", "PDF"]}
     existing = api(app, "qualityprofile")
     if app == "lidarr":
         return dict(
@@ -37,7 +38,9 @@ def profile(app):
             ),
         )
     book = app == "chaptarr"
-    name = "Pi EPUB and PDF" if book else "Pi 4K with approved 1080p"
+    resolutions = tuple(q for q in (policy["quality"], policy["fallback"]) if q)
+    name = ("Homelab " + "/".join(policy["formats"]) if book else
+            "Homelab " + "/".join(str(q) + "p" for q in resolutions))
     match = next((p for p in existing if p["name"] == name), None)
     if not match:
         p = next(p for p in existing if p["name"] == ("E-Book" if book else "Any"))
@@ -50,9 +53,9 @@ def profile(app):
             else:
                 q = item["quality"]
                 item["allowed"] = (
-                    q["name"] in ("EPUB", "PDF")
+                    q["name"] in policy["formats"]
                     if book
-                    else q.get("resolution") in (1080, 2160)
+                    else q.get("resolution") in resolutions
                 )
             return item["allowed"]
 
@@ -73,13 +76,13 @@ def profile(app):
     return out
 
 
-def roots():
+def roots(policy=None, strict=False):
     cfg = settings()
     for kind, (app, _, _, folder) in KINDS.items():
         if app not in cfg["keys"]:
             continue
         try:
-            ids = cfg["profiles"].get(app) or profile(app)
+            ids = cfg["profiles"].get(app) or profile(app, policy)
             cfg["profiles"][app] = ids
             save(ETC / "media.json", json.dumps(cfg), 11001)
             root = dict(path="/data/library/" + folder, name="Pi " + folder)
@@ -115,6 +118,8 @@ def roots():
                 api(app, "rootfolder", body=root)
             print(app, ids, root["path"], "ready", flush=True)
         except HTTPError as e:
+            if strict:
+                raise
             try:
                 print(
                     app,
@@ -127,6 +132,8 @@ def roots():
             except Exception:
                 print(app, e.code)
         except Exception as e:
+            if strict:
+                raise
             print(app, safe_error(e))
 
 
