@@ -14,7 +14,7 @@ import time
 import xml.etree.ElementTree as ET
 from urllib.error import HTTPError, URLError
 
-from common import BASE, ETC, Refuse, check_mount, http, require, safe_error
+from common import BASE, ETC, Refuse, check_mount, compose_settings, http, require, safe_error
 from service import STACK
 
 
@@ -34,34 +34,15 @@ def save(path, value, uid=0):
 
 
 def account():
-    h = BASE / "hermes"
-    key = ask("OpenRouter key for free fallback (hidden):", True)
-    require(re.fullmatch(r"[A-Za-z0-9_.-]+", key), "Invalid key format.")
-    lines = [
-        s
-        for s in (h / ".env").read_text().splitlines()
-        if not s.startswith("OPENROUTER_API_KEY=")
-    ]
-    save(h / ".env", "\n".join(lines + ["OPENROUTER_API_KEY=" + key, ""]), 11002)
-    print(
-        "Select OpenAI Codex, authenticate with ChatGPT and choose an eligible model."
-    )
-    subprocess.run(
-        [
-            STACK,
-            "exec",
-            "-u",
-            "11002:11002",
-            "-e",
-            "HOME=/opt/data",
-            "-e",
-            "HERMES_HOME=/opt/data",
-            "hermes",
-            "hermes",
-            "model",
-        ],
-        check=True,
-    )
+    commands = ["model"]
+    if input("Configure optional provider fallbacks? [y/N] ").lower() == "y":
+        commands.append("fallback")
+    for command in commands:
+        subprocess.run(
+            [STACK, "exec", "-u", "11002:11002", "-e", "HOME=/opt/data",
+             "-e", "HERMES_HOME=/opt/data", "hermes", "hermes", command],
+            check=True,
+        )
     print("Restarting the local gateway to load account settings.")
     subprocess.run(
         [STACK, "up", "-d", "--no-deps", "--force-recreate", "hermes"], check=True
@@ -161,9 +142,8 @@ def publish():
         str(addr) in subprocess.check_output(["hostname", "-I"], text=True).split(),
         "Address is not assigned here.",
     )
-    current = "127.0.0.1"
-    if (ETC / "compose.env").exists():
-        current = (ETC / "compose.env").read_text().strip().split("=", 1)[1]
+    compose = compose_settings()
+    current = compose.get("JELLYFIN_BIND", "127.0.0.1")
     info = http("http://" + current + ":8096/System/Info/Public")
     require(
         info.get("StartupWizardCompleted") is True,
@@ -175,7 +155,8 @@ def publish():
         "Cancelled.",
     )
     check_mount()
-    save(ETC / "compose.env", "JELLYFIN_BIND=" + str(addr) + "\n")
+    compose["JELLYFIN_BIND"] = str(addr)
+    save(ETC / "compose.env", "".join(f"{key}={value}\n" for key, value in compose.items()))
     subprocess.run([STACK, "up", "-d", "--no-deps", "jellyfin"], check=True)
     if (ETC / "media.json").exists():
         cfg = json.loads((ETC / "media.json").read_text())
@@ -196,11 +177,7 @@ def media():
         password=ask("qBittorrent password (hidden):", True, preserve_whitespace=True),
     )
     qb(cfg["qb"])("app/version")
-    cfg["jellyfin_host"] = (
-        (ETC / "compose.env").read_text().strip().split("=", 1)[1]
-        if (ETC / "compose.env").exists()
-        else "127.0.0.1"
-    )
+    cfg["jellyfin_host"] = compose_settings().get("JELLYFIN_BIND", "127.0.0.1")
     cfg["jellyfin_key"] = getpass.getpass(
         "Jellyfin refresh API key (optional, hidden): "
     ).strip()

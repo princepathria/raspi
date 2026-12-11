@@ -3,7 +3,11 @@ set -euo pipefail
 source /etc/os-release
 [[ $EUID == 0 && $VERSION_CODENAME == trixie && $(dpkg --print-architecture) == arm64 ]]
 if command -v docker >/dev/null; then docker compose version; docker info >/dev/null; exit; fi
-[[ ! -e /etc/docker/daemon.json ]] || { echo 'Review existing Docker configuration first'; exit 1; }
+daemon='{"ip-forward-no-drop":true,"features":{"containerd-snapshotter":false},"log-driver":"local","log-opts":{"max-size":"5m","max-file":"2"}}'
+if [[ -e /etc/docker/daemon.json && $(cat /etc/docker/daemon.json) != "$daemon" ]]; then
+  echo 'Review existing Docker configuration first'
+  exit 1
+fi
 key=$(mktemp)
 trap 'rm -f "$key"' EXIT
 curl -fsSL https://download.docker.com/linux/debian/gpg -o "$key"
@@ -13,10 +17,10 @@ install -m 644 "$key" /etc/apt/keyrings/docker.asc
 echo 'deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable' > /etc/apt/sources.list.d/docker.list
 apt-get update
 # Keep Tailscale subnet forwarding and avoid duplicate compressed image storage on the small card.
-echo '{"ip-forward-no-drop":true,"features":{"containerd-snapshotter":false},"log-driver":"local","log-opts":{"max-size":"5m","max-file":"2"}}' > /etc/docker/daemon.json
+printf '%s\n' "$daemon" > /etc/docker/daemon.json
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-ce docker-ce-cli containerd.io docker-compose-plugin
 docker compose version
 docker info --format '{{.Driver}}'
-systemctl is-active tailscaled
+if systemctl is-active --quiet tailscaled; then tailscale status; fi
 iptables -S FORWARD
 ip6tables -S FORWARD

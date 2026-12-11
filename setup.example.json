@@ -1,0 +1,19 @@
+{
+  "host": "raspberrypi.local",
+  "user": "pi-owner",
+  "media": ["movies", "tv", "music", "books"],
+  "tailscale": true,
+  "hermes": true,
+  "storage": "system",
+  "access": ["lan", "tailnet"],
+  "timezone": "Etc/UTC",
+  "quality": 1080,
+  "fallback": null,
+  "audio": null,
+  "subtitles": null,
+  "devices": null,
+  "formats": ["EPUB", "PDF"],
+  "indexers": [],
+  "routes": [],
+  "exit_node": false
+}

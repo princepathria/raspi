@@ -16,12 +16,14 @@ from common import (
     ETC,
     LIB,
     PORTS,
+    SYSTEM_RESERVE,
     NoRedirect,
     Refuse,
     check_mount,
     db,
     file_id,
     http,
+    profile,
     relative_file,
     require,
     safe_error,
@@ -199,11 +201,11 @@ def grab(con, r, approved=False):
     )
     if kind in ("movie", "series"):
         material = r["quality"].lower()
-        require(
-            "2160" in material or "1080" in material,
-            "Select a known 2160p or 1080p release.",
-        )
-        if not approved and ("2160" not in material or r["fullSeason"]):
+        policy = profile()
+        primary, fallback = policy["quality"], policy["fallback"]
+        allowed = [str(q) for q in (primary, fallback) if q is not None]
+        require(any(q in material for q in allowed), "Release quality conflicts with your media profile.")
+        if not approved and (str(primary) not in material or r["fullSeason"]):
             return {"approval": {"action": "grab", "release": r}, "summary": public(r)}
     now = time.time()
     rows = qb()("torrents/info")
@@ -218,7 +220,10 @@ def grab(con, r, approved=False):
             )
         if now - row["created"] < 600:
             pending += row["size"]
-    reserve_space(r["size"], rows, pending, shutil.disk_usage(DATA).free)
+    free = shutil.disk_usage(DATA).free
+    if (ETC / "media.fsroot").exists() and DATA.stat().st_dev == Path("/").stat().st_dev:
+        free -= SYSTEM_RESERVE
+    reserve_space(r["size"], rows, pending, free)
     with con:
         con.execute(
             "INSERT OR REPLACE INTO grabs VALUES(?,?,?,?)",

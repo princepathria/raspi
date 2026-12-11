@@ -1,6 +1,9 @@
 # Pi media and Hermes runbook
 
-Use a headless ARM64 Debian 13 Pi with an independent console and working Tailscale. Keep private settings on the host. The installer never formats storage automatically.
+For new installations start with the [desktop wizard](../README.md). This
+runbook covers maintenance, backup and recovery, including systems installed
+with the original scripts. Keep private settings on the host and retain
+independent console access for recovery.
 
 ## Recovery before installation
 
@@ -8,7 +11,7 @@ On the Mac use umask 077 and a dated directory under ~/PiBackups. Stream a root 
 
 To roll back, stop the new services first. Preserve the state directory and media. Unmount /srv/media only after all writers have stopped, restore the previous fstab entry and reload systemd. Formatting cannot be undone by the configuration backup. Disable Docker and its socket if newly installed and no other workloads need them. Remove only newly installed packages and Docker repository settings after review. Check both forwarding policies, SSH, Tailscale routes and exit-node access against the baseline. Restore individual files from a private extracted backup only when needed. Never start two machines with the same Tailscale identity.
 
-## Host setup
+## Manual recovery and legacy host setup
 
 Run as root from this directory on the Pi. Run ./install-docker.sh for a clean host. It verifies the Docker signing fingerprint and keeps forwarding enabled. For a disposable, unmounted FAT USB partition, ./prepare-usb.sh DEVICE CURRENT_UUID ERASE-CURRENT_UUID explicitly destroys that partition. Check lsblk and back up first. For an existing ext4 drive, mount by UUID at /srv/media and preserve its contents.
 
@@ -40,7 +43,7 @@ Docker images are pinned in images.lock. Review release notes and the output of 
 
 Use a private interactive SSH terminal on the Pi. Never send tokens, device codes or passwords through chat. Each command below runs from /opt/homelab. Credentials remain outside the checkout. The Mac can be switched off after onboarding.
 
-1. Run `sudo ./onboarding.sh account`. Enter an OpenRouter key with a spending limit appropriate to a free-only fallback. Choose OpenAI Codex in Hermes and finish ChatGPT device authentication. Verify the primary model and free fallback with a harmless tool request. The free router can change upstream providers. Check account eligibility, privacy and rate limits.
+1. Run `sudo ./onboarding.sh account` to select a Hermes provider and model. Configure a fallback only if wanted. Verify the selected model with a harmless request.
 2. Create a dedicated Telegram bot with BotFather. Disable group joining. Obtain your numeric user ID privately. Run `sudo ./onboarding.sh telegram`. Verify the displayed bot and owner before enabling polling. Only this bridge may poll that bot. Leave Hermes native Telegram disabled. Send /health and then ask Hermes for disk usage. The first checks the bridge and the second checks model and MCP access.
 3. For Kindle, approve your sender in Amazon Personal Document Settings. Run `sudo ./onboarding.sh kindle` with the implicit-TLS SMTP details, app password, destination and provider size limit. Keep a local original. Send a permitted test book explicitly.
 4. On the Mac run `./tunnel.sh YOUR_SSH_ALIAS` from the homelab folder. Keep that terminal open. Open the links below for installed services. Choose your own unique local passwords. Disable anonymous and external access. Leave administrative ports bound to loopback.
@@ -80,12 +83,6 @@ Restore by checking the archive hash, extracting privately to staging, stopping 
 
 Run `python3 -m unittest discover -s tests` from the checkout's homelab folder and `./scripts/check-repo.sh` from the repo root. Verify a permitted movie, episode, album and ebook end to end. Check refusal of an unauthorised chat, stale approval, duplicate send and missing volume. Arrange confirmation before interrupting services to test reboot, removal or restore. See the [owner guide](../docs/media.md) for client and migration details.
 
-
-## Current installation handoff
-
-The deployment already ran the installer, created all four manager roots and selected profiles. After creating your own logins run `ssh -t HOST sudo /opt/homelab/finish.sh` from the Mac. Replace HOST with your SSH alias. The wizard lets you skip or repeat individual stages. Leave those paths and profiles in place. Complete your own service logins through the tunnel. For each manager require authentication even on local connections. On first use, qBittorrent's login is admin with the temporary password in the Pi's private container log. Set a permanent password before linking. The Pi needs the finished downloader credentials through the media onboarding command. Never put them in a shell command or this repository.
-
-For the initial Mac tunnel, substitute the verified SSH alias for HOST in `ssh -S "$HOME/PiBackups/HOST/setup.sock" -O exit HOST` on the owner’s Mac. If disconnected, reopen with the foreground tunnel script and use Ctrl-C to close it. Keep the private tunnel open only during setup or administration.
 
 ## Direct management from the home LAN
 

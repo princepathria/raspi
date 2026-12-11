@@ -1,30 +1,25 @@
-# Fresh install and first boot
+# First boot and repeatable setup
 
-This guide describes the repeatable baseline for a Raspberry Pi 4B (8 GB) running 64-bit Debian 13 Trixie Lite. Keep exact hostnames, usernames, addresses, and network prefixes in the ignored `docs/inventory.local.md` file for this checkout.
+Follow the [README](../README.md) to image and boot the Pi and start the desktop wizard. The OS must be 64-bit Trixie. The setup computer needs Python 3.10 or newer, OpenSSH, and a terminal. The Pi needs an Internet connection to reach APT, Tailscale and the pinned container registries. Keep a recovery path through the local console or Raspberry Pi Connect.
 
-## Before imaging
+## Configuration file
 
-- Confirm the target device, Debian 13 Trixie Lite image, hostname, primary user, timezone, and storage.
-- Confirm Wi-Fi/Ethernet details, router DHCP reservation, local DNS/DHCP ownership, and recovery access.
-- Keep a second management path (Raspberry Pi Connect or local console) while changing networking.
-- Use the homelab runbook for private application backups.
+Copy the [example](../setup.example.json) to `setup.local.json`. Use `--config setup.local.json` when previewing, installing or resuming. The config supplies choices without the initial interview. Setup still asks before applying changes, before erasing a drive and before opening optional account setup.
 
-## Image and first boot
+| Setting | Accepted values |
+| --- | --- |
+| `host`, `user` | Pi hostname or IP address and the regular user from Imager. Override with `--host` and `--user`. |
+| `media` | Any of `movies`, `tv`, `music`, `books`. Empty skips all media apps. |
+| `tailscale`, `hermes` | Independent booleans. |
+| `storage` | `system` for the system disk or `usb` for a separate ext4 volume. An unmounted FAT USB partition can be converted after confirmation. |
+| `access` | `lan`, `tailnet`, both, or neither. Empty keeps apps on loopback. |
+| `timezone` | IANA name such as `Etc/UTC`. |
+| `quality`, `fallback` | Primary resolution of 720, 1080 or 2160. Lower resolution requires approval in Hermes. Use null for no fallback. |
+| `audio`, `subtitles`, `devices` | Playback preferences for Hermes. Use audio and subtitle language codes for Jellyfin, such as `eng`, or use `original` for the default audio track. Null leaves the preference unspecified. |
+| `formats` | `EPUB`, `PDF`, or both. |
+| `indexers` | Prowlarr definition IDs for sources you may use. Empty leaves indexers unconfigured. The wizard reports failed or unavailable entries. |
+| `routes`, `exit_node` | Optional Tailscale subnet CIDRs and a boolean for exit-node advertisement. Approval happens in the Tailscale admin console. |
 
-1. Use Raspberry Pi Imager to write the chosen 64-bit Debian 13 Trixie Lite image to the target storage.
-2. Set the hostname, initial user, locale/timezone, network, and SSH option in the Imager customization screen. Use a unique password stored in a password manager; do not put it in Git or chat.
-3. Boot on a trusted network. Confirm the reserved address from the router and verify you can reconnect after a reboot.
-4. Update the OS and reboot if required. Confirm the machine is healthy before installing services.
-5. Enable key-based SSH from the Mac, test a second login using the key, then disable password SSH only after confirming key access works.
-6. Install Tailscale using [the Tailscale runbook](../tailscale/README.md) and local ignored settings. Verify routing before installing Docker through the [homelab runbook](../homelab/README.md).
-7. Approve the subnet route and exit-node capability in the Tailscale admin console, then verify access from a remote client.
+The wizard records its selections on the Pi. Resume with the same selections after a disconnect. It stops if it encounters an installation created before wizard support. Consult the [service runbook](../homelab/README.md) before migrating one.
 
-## Remote access
-
-The preferred route for Codex-assisted shell work is SSH from the Mac using the alias and key path recorded in local operator notes. Follow [`docs/ssh-access.md`](ssh-access.md) to create and install a dedicated key. Never send a password or private key; keep the private key on the Mac.
-
-Raspberry Pi Connect provides browser-based remote access, but it does not automatically expose that session to Codex. If using Connect, open its terminal yourself and run reviewed commands; do not share your Connect sign-in or one-time codes.
-
-## Recovery checkpoint
-
-Before changing routes, firewall, Tailscale, DHCP, or SSH settings, confirm local console or Raspberry Pi Connect access. Record the previous setting and the command/config needed to restore it. Keep the previous remote path until clients have been verified on the new one.
+Use the `status` command for service probes and `credentials` in a private terminal to retrieve generated passwords. An account provider may require browser sign-in or approval. The automation can install media independently of those accounts.

@@ -5,7 +5,7 @@ x-media: &media
   environment: &ids
     PUID: "11001"
     PGID: "11001"
-    TZ: Asia/Kolkata
+    TZ: "${HOMELAB_TZ:-Etc/UTC}"
 x-data: &data
   type: bind
   source: /srv/media/data
@@ -82,7 +82,7 @@ services:
   chaptarr:
     <<: *media
     image: ${CHAPTARR_IMAGE:?use images.lock}
-    environment: {PUID: "11001", PGID: "11001", APP_UID: "11001", APP_GID: "11001", TZ: Asia/Kolkata}
+    environment: {PUID: "11001", PGID: "11001", APP_UID: "11001", APP_GID: "11001", TZ: "${HOMELAB_TZ:-Etc/UTC}"}
     ports: ["127.0.0.1:8789:8789"]
     volumes: [/var/lib/homelab/chaptarr:/config, *data]
 networks:

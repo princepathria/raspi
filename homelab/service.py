@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 from shutil import disk_usage
 
-from common import ETC, PORTS, Refuse, check_mount, require
+from common import ETC, PORTS, Refuse, check_mount, compose_settings, require
 
 STACK = str(Path(__file__).resolve().with_name("stack"))
 LOCK = dict(
@@ -37,9 +37,7 @@ def ready(name):
     if name == "hermes":
         url = "http://127.0.0.1:18642/health"
     else:
-        bind = "127.0.0.1"
-        if name == "jellyfin" and (ETC / "compose.env").exists():
-            bind = (ETC / "compose.env").read_text().strip().split("=", 1)[1]
+        bind = compose_settings().get("JELLYFIN_BIND", "127.0.0.1") if name == "jellyfin" else "127.0.0.1"
         url = f"http://{bind}:{PORTS[name]}/" + (
             "health" if name == "jellyfin" else "" if name == "qbittorrent" else "ping"
         )

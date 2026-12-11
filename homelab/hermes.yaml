@@ -1,6 +1,3 @@
-fallback_providers:
-  - provider: openrouter
-    model: openrouter/free
 platform_toolsets:
   api_server: [homelab, terminal, file, code_execution, web, browser, vision, memory, skills, todo, session_search, clarify]
 agent:

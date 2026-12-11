@@ -39,3 +39,11 @@ Maintain the Raspberry Pi 4B (8 GB) setup so a fresh Raspberry Pi OS installatio
 - For Compose changes, validate with `docker compose config` using the intended environment on the target or a compatible local Docker installation; never substitute real secrets into logs.
 - Report files changed, checks run and their results, deployment steps still requiring the user, and any unresolved risks.
 - Do not claim the Pi has been configured unless a live check has confirmed it.
+
+## Desktop setup
+
+Start with the README and run `python3 setup.py --help` to see the installer
+contract. Use `--config setup.local.json --plan` for an offline preview.
+Use `status --json` for machine-readable host status with a pinned key and
+noninteractive sudo. Keep device details in ignored local notes and direct
+account authorization prompts to the owner.
