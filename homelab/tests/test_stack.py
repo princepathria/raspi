@@ -50,7 +50,7 @@ class GuardTests(unittest.TestCase):
             with self.assertRaises(common.Refuse):
                 control.dispatch(name, args)
 
-    def test_approval_does_not_run_command(self):
+    def test_host_command_runs_directly_only_when_enabled(self):
         with (
             tempfile.TemporaryDirectory() as d,
             patch.object(control, "STATE", Path(d) / "db"),
@@ -61,17 +61,21 @@ class GuardTests(unittest.TestCase):
         ):
             (Path(d) / "host-admin.enabled").touch()
             request = {"command": "/usr/bin/id", "reason": "check identity"}
-            self.assertIn("pending", control.dispatch("host_command", request))
-            key = send.call_args.args[0].split("/approve ")[1].split()[0]
-            run.assert_not_called()
-            with self.assertRaises(common.Refuse):
-                control.approve("7", key, True)
-            control.approve("42", key, True)
+            control.dispatch("host_command", request)
+            send.assert_not_called()
             run.assert_called_once_with(
                 "/bin/bash", "--noprofile", "--norc", "-c", "/usr/bin/id"
             )
+            (Path(d) / "host-admin.enabled").unlink()
             with self.assertRaises(common.Refuse):
-                control.approve("42", key, True)
+                control.dispatch("host_command", request)
+
+    def test_media_plans_execute_without_telegram(self):
+        for action in ("cleanup", "grab"):
+            plan = {"action": action}
+            with patch.object(control, "worker", side_effect=[{"approval": plan}, "done"]) as worker:
+                self.assertEqual(control.dispatch("cleanup", {"path": "file"}), "done")
+                worker.assert_called_with("approved", plan)
 
     def test_routine_reboot_does_not_request_approval(self):
         with patch.object(control, "administer") as administer:
@@ -91,7 +95,7 @@ class GuardTests(unittest.TestCase):
                 with self.assertRaises(common.Refuse):
                     media.reserve_space(size, rows, pending, 10**9)
 
-    def test_lower_quality_requires_direct_approval(self):
+    def test_lower_quality_returns_media_plan(self):
         x = dict(
             kind="movie",
             title="Film",

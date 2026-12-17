@@ -1,3 +1,5 @@
+approvals:
+  mode: "off"
 platform_toolsets:
   api_server: [homelab, terminal, file, code_execution, web, browser, vision, memory, skills, todo, session_search, clarify]
 agent:

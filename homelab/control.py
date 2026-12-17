@@ -25,8 +25,6 @@ from common import (
     http,
     require,
     safe_error,
-    take,
-    ticket,
 )
 from mcp_client import TOOLS, schema
 from service import LOCK, STACK
@@ -193,33 +191,20 @@ def dispatch(name, a):
         return administer(admin_plan(**a))
     if name == "host_command":
         require(
-            (ETC / "host-admin.enabled").is_file(), "Host shell approval is disabled."
+            (ETC / "host-admin.enabled").is_file(), "Host shell is disabled."
         )
         require(
             all(value.isprintable() for value in a.values()),
             "Use a single printable line.",
         )
-        plan = {"action": "host_command", **a}
-        result = {"approval": plan, "summary": plan}
-    else:
-        result = worker(name, a)
-    if isinstance(result, dict) and "approval" in result:
-        owner = conf()["owner"]
-        preview = json.dumps(result["summary"], ensure_ascii=True, indent=2)
-        require(len(preview) < 3200, "Preview too long. Review locally.")
-        with closing(db(STATE)) as con:
-            key = ticket(con, "approval", result["approval"], owner)
-        send(
-            "Owner approval required on this Pi. Review the exact operation below. It can change data, quality or availability.\n"
-            + preview
-            + "\nValid for ten minutes, once only.\n/approve "
-            + key
-            + "\n/deny "
-            + key
+        return schedule_host_job(
+            "/bin/bash", "--noprofile", "--norc", "-c", a["command"]
         )
-        return {
-            "pending": "Owner must respond to the separate Telegram approval. No change yet."
-        }
+    result = worker(name, a)
+    if isinstance(result, dict) and "approval" in result:
+        plan = result["approval"]
+        require(plan["action"] in ("cleanup", "grab"), "Unknown media plan.")
+        return worker("approved", plan)
     return result
 
 
@@ -290,23 +275,6 @@ def deliver(con, cfg, payload, suffix, key, relative, repeat):
     return "Submitted to the configured mail server. Check Amazon for delivery."
 
 
-def approve(owner, key, yes):
-    with closing(db(STATE)) as con:
-        plan = take(con, key, "approval", owner)
-    if not yes:
-        return "Cancelled."
-    if plan["action"] in ("cleanup", "grab"):
-        return worker("approved", plan)
-    if plan["action"] == "host_command":
-        require(
-            (ETC / "host-admin.enabled").is_file(), "Host shell approval is disabled."
-        )
-        return schedule_host_job(
-            "/bin/bash", "--noprofile", "--norc", "-c", plan["command"]
-        )
-    return administer(plan)
-
-
 def allowed(msg, owner):
     return (
         msg.get("chat", {}).get("type") == "private"
@@ -324,14 +292,12 @@ def handle(msg, owner):
         return
     text = msg["text"].strip()
     cmd, _, arg = text.partition(" ")
-    if cmd in ("/approve", "/deny"):
-        reply = approve(owner, arg.strip(), cmd == "/approve")
-    elif cmd in ("/kindle", "/resend"):
+    if cmd in ("/kindle", "/resend"):
         reply = kindle(arg.strip(), cmd == "/resend")
     elif cmd == "/health":
         reply = health()
     elif cmd.startswith("/"):
-        reply = "Ask for media or Pi status. Commands: /health, /kindle Author/Book.epub, /approve ID, /deny ID. Use /resend only after checking delivery."
+        reply = "Ask for media or Pi status. Commands: /health, /kindle Author/Book.epub. Use /resend only after checking delivery."
     else:
         data = http(
             "http://127.0.0.1:18642/v1/chat/completions",

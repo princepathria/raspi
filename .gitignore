@@ -32,3 +32,6 @@ homelab/local/
 # Private setup preferences and operator notes
 setup.local.json
 docs/*.local.md
+
+# Local-only Codex evidence pack
+.codex-evidence/
