@@ -1,4 +1,4 @@
-"""Owner-only Telegram polling and local MCP broker. No generic command execution."""
+"""Owner-only Telegram polling and local MCP broker. Slash commands use an explicit allowlist."""
 
 import email.message
 import hashlib
@@ -287,17 +287,158 @@ def allowed(msg, owner):
     )
 
 
+COMMANDS = {
+    "help": "Show commands and examples",
+    "status": "Pi and service overview",
+    "disk": "Free system and media space",
+    "temp": "CPU temperature",
+    "uptime": "Time since boot",
+    "services": "Container state and health",
+    "queue": "Download progress, speed and ETA",
+    "search": "Search by title, e.g. /search movie Arrival",
+    "library": "Browse tracked titles, e.g. /library series",
+    "files": "Find local files, e.g. /files Dune",
+    "track": "Register a search result with /track CODE",
+    "episodes": "List episode IDs with /episodes SERIES_ID",
+    "releases": "Find downloads with /releases movie ID or /releases series EPISODE_ID",
+    "grab": "Submit a download with /grab CODE",
+    "restart": "Restart one media service with /restart NAME",
+    "reboot": "Schedule a Pi reboot with /reboot pi",
+    "health": "Detailed Pi diagnostics",
+    "kindle": "Send a book with /kindle Author/Title.epub",
+    "resend": "Send a book again after checking delivery",
+}
+
+
+def register_commands(owner):
+    telegram(
+        "setMyCommands",
+        scope={"type": "chat", "chat_id": int(owner)},
+        commands=[{"command": key, "description": value} for key, value in COMMANDS.items()],
+    )
+
+
+def disk_report():
+    lines = [f"System free: {shutil.disk_usage('/').free / 2**30:.1f} GiB"]
+    try:
+        check_mount()
+        lines.append(f"Media free: {shutil.disk_usage(DATA).free / 2**30:.1f} GiB")
+    except Exception:
+        lines.append("Media unavailable")
+    return "\n".join(lines)
+
+
+def format_row(row):
+    if isinstance(row, str):
+        return row
+    if "progress" in row:
+        seconds = row.get("eta")
+        eta = f"{seconds // 60}m" if isinstance(seconds, int) and 0 <= seconds < 8640000 else "unknown"
+        return (f"{row['name']} — {row['state']}\n"
+                f"{row['progress']:.1%} · {row['dlspeed'] / 2**20:.2f} MiB/s · ETA {eta}")
+    label = " · ".join(str(row[k]) for k in ("title", "year", "artist", "author") if row.get(k))
+    if row.get("id"):
+        label += f" · ID {row['id']}"
+    if "episodeNumber" in row:
+        label = f"S{row.get('seasonNumber')}E{row['episodeNumber']} · {label}"
+    if "selection" in row:
+        if "seeders" in row:
+            size = f"{row['size']/2**30:.2f} GiB" if row.get("size") else "unknown size"
+            label += f" · {size} · seeds {row.get('seeders')} · {row.get('quality', '')}"
+            if row.get("fullSeason"):
+                label += " · FULL SEASON"
+            if row.get("reasons"):
+                return label + " · rejected"
+            label += f"\n/grab {row['selection']}"
+        else:
+            label += f"\n/track {row['selection']}"
+    return label or "Untitled"
+
+
+def format_results(rows):
+    if isinstance(rows, dict):
+        return rows.get("error") or json.dumps(rows, ensure_ascii=False)
+    if not rows:
+        return "No items found."
+    lines = []
+    length = 0
+    for row in rows:
+        line = format_row(row)
+        if length + len(line) > 3800:
+            lines.append(f"Showing {len(lines)} of {len(rows)} returned items.")
+            break
+        lines.append(line)
+        length += len(line) + 2
+    return "\n\n".join(lines)
+
+
+def shortcut(cmd, arg):
+    if cmd in ("help", "start") or cmd not in COMMANDS:
+        return "\n".join(f"/{key} — {value}" for key, value in COMMANDS.items()) + (
+            "\n\nKinds: movie, series, album, book. Add a title after the kind to filter /library."
+        )
+    if cmd in ("kindle", "resend"):
+        return kindle(arg, cmd == "resend") if arg else f"Usage: /{cmd} Author/Title.epub"
+    if cmd in ("search", "library"):
+        parts = arg.split(maxsplit=1)
+        if not parts or parts[0] not in ("movie", "series", "album", "book") or (cmd == "search" and len(parts) < 2):
+            return f"Usage: /{cmd} movie Arrival (choose movie, series, album or book)"
+        args = {"kind": parts[0]}
+        if len(parts) == 2:
+            args["term"] = parts[1]
+        return format_results(dispatch("lookup" if cmd == "search" else cmd, args))
+    if cmd in ("track", "grab"):
+        if not re.fullmatch(r"[0-9a-f]{16}", arg):
+            return COMMANDS[cmd]
+        result = dispatch(cmd, {"selection": arg})
+        if "error" in result:
+            return result["error"]
+        if cmd == "track":
+            return "Tracked: " + format_row(result)
+        return f"Submitted: {result['submitted']['title']}\nCheck /queue for progress."
+    if cmd == "episodes":
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", arg):
+            return COMMANDS[cmd]
+        return format_results(dispatch(cmd, {"series_id": arg}))
+    if cmd == "releases":
+        match = re.fullmatch(r"(movie|series|album|book)\s+([1-9][0-9]{0,9})", arg)
+        if not match:
+            return COMMANDS[cmd]
+        return format_results(dispatch(cmd, {"kind": match[1], "item_id": match[2]}))
+    if cmd == "restart":
+        if arg not in PORTS:
+            return "Usage: /restart NAME — choose " + ", ".join(PORTS)
+        return dispatch("admin", {"action": "restart", "service": arg})
+    if cmd == "reboot":
+        if arg != "pi":
+            return COMMANDS[cmd]
+        return dispatch("admin", {"action": "reboot"})
+    if cmd == "files":
+        return format_results(dispatch(cmd, {"term": arg} if arg else {}))
+    if arg:
+        return f"Usage: /{cmd}"
+    if cmd == "queue":
+        return format_results(dispatch(cmd, {}))
+    if cmd == "disk":
+        return disk_report()
+    if cmd == "uptime":
+        return run("uptime", "-p")
+    if cmd == "temp":
+        return f"CPU: {int(Path('/sys/class/thermal/thermal_zone0/temp').read_text()) / 1000:.1f} °C"
+    if cmd == "services":
+        return run(STACK, "ps", "--all", "--format", "{{.Service}} {{.State}} {{.Health}}") or "No containers."
+    if cmd == "status":
+        return "\n".join(shortcut(key, "") for key in ("uptime", "temp", "disk", "services"))
+    return health()
+
+
 def handle(msg, owner):
     if not allowed(msg, owner):
         return
     text = msg["text"].strip()
-    cmd, _, arg = text.partition(" ")
-    if cmd in ("/kindle", "/resend"):
-        reply = kindle(arg.strip(), cmd == "/resend")
-    elif cmd == "/health":
-        reply = health()
-    elif cmd.startswith("/"):
-        reply = "Ask for media or Pi status. Commands: /health, /kindle Author/Book.epub. Use /resend only after checking delivery."
+    if text.startswith("/"):
+        parts = text.split(maxsplit=1)
+        reply = shortcut(parts[0][1:].lower(), parts[1] if len(parts) > 1 else "")
     else:
         data = http(
             "http://127.0.0.1:18642/v1/chat/completions",
@@ -320,6 +461,10 @@ def poll():
     cfg = conf()
     owner = cfg["owner"]
     require(re.fullmatch("[1-9][0-9]+", owner), "Set a numeric Telegram owner.")
+    try:
+        register_commands(owner)
+    except Exception as e:
+        print("Telegram menu:", safe_error(e), flush=True)
     offset = BASE / "offset"
     while True:
         try:

@@ -93,3 +93,7 @@ After all six web logins are set up, run `sudo python3 /opt/homelab/publish_lan.
 Use the Pi LAN address with the usual ports. qBittorrent uses 8080, Prowlarr 9696, Radarr 7878, Sonarr 8989, Lidarr 8686 and Chaptarr 8789. From another LAN machine, verify each web login and confirm anonymous API requests are rejected before dropping the SSH tunnel. The management pages use HTTP on the home network. Keep router port forwarding disabled. The private Hermes API stays on loopback.
 
 To turn off direct management access, run `sudo systemctl disable --now homelab-lan@{8080,9696,7878,8989,8686,8789}.socket`. If immediate disconnection is needed, also stop the corresponding `.service` instances to close established proxy sessions. The original service logins and SSH tunnel continue to work. Review the saved authentication values before restoring any weaker settings.
+
+### Telegram shortcut updates
+
+See the [command guide](../docs/media.md#telegram). The controller registers commands for the owner chat at startup. Before replacing control.py, save a root-only copy and the owner chat's getMyCommands response under /var/backups. Restart only homelab-control.service. Check systemctl is-active, compare getMyCommands with COMMANDS and test /status. To roll back, restore control.py and restart that unit. Restore the saved menu using setMyCommands with the same chat scope or deleteMyCommands if it was empty.
