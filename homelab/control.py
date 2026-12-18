@@ -25,6 +25,8 @@ from common import (
     http,
     require,
     safe_error,
+    take,
+    ticket,
 )
 from mcp_client import TOOLS, schema
 from service import LOCK, STACK
@@ -328,7 +330,7 @@ def disk_report():
     return "\n".join(lines)
 
 
-def format_row(row):
+def format_row(row, codes=True):
     if isinstance(row, str):
         return row
     if "progress" in row:
@@ -349,8 +351,9 @@ def format_row(row):
                 label += " · FULL SEASON"
             if row.get("reasons"):
                 return label + " · rejected"
-            label += f"\n/grab {row['selection']}"
-        else:
+            if codes:
+                label += f"\n/grab {row['selection']}"
+        elif codes:
             label += f"\n/track {row['selection']}"
     return label or "Untitled"
 
@@ -372,7 +375,117 @@ def format_results(rows):
     return "\n\n".join(lines)
 
 
-def shortcut(cmd, arg):
+def button(con, owner, label, action, *args, ttl=600):
+    key = ticket(con, "inline", [action, *args], owner, ttl=ttl)
+    return {"text": label, "callback_data": "pi:" + key}
+
+
+def panel(owner, text, keyboard):
+    telegram("sendMessage", chat_id=owner, text=text[:3900],
+             reply_markup={"inline_keyboard": keyboard})
+
+
+def show_rows(owner, cmd, kind, rows, page=0, snapshot=None):
+    if isinstance(rows, dict):
+        return send(rows.get("error", "Unable to load results."))
+    with closing(db(STATE)) as con:
+        def key(*args, **kwargs):
+            return button(con, owner, *args, **kwargs)
+
+        size = 5
+        start = page * size
+        ttl = 900 if cmd == "releases" else 600
+        title = {"search": "Select a title to track", "library": "Library",
+                 "episodes": "Choose an episode", "releases": "Choose a release to download",
+                 "queue": "Downloads", "track": "Tracked"}[cmd]
+        lines = [f"{title} · {len(rows)}" if rows else f"{title} · No items found."]
+        keyboard = []
+        for n, row in enumerate(rows[start:start + size], start + 1):
+            label = format_row(row, codes=False)
+            lines.append(f"{n}. {label[:620]}")
+            if cmd == "queue":
+                identity = row["identity"]
+                stopped = row["state"].startswith(("paused", "stopped"))
+                name, action = ("Resume", "start") if stopped else ("Pause", "stop")
+                keyboard.append([key(f"{n} · {name}", "change", action, identity),
+                                 key(f"{n} · Remove…", "review", identity)])
+                continue
+            if cmd == "search":
+                caption, action = "Track", ("track", row["selection"], kind)
+            elif cmd == "releases":
+                if row.get("reasons"):
+                    continue
+                caption, action = "Download", ("grab", row["selection"])
+            elif not row.get("id"):
+                continue
+            elif kind == "series" and cmd != "episodes":
+                caption, action = "Episodes", ("episodes", str(row["id"]))
+            else:
+                caption, action = "Releases", ("releases", f"{kind} {row['id']}")
+            keyboard.append([key(f"{n} · {caption} · {label[:32]}", *action, ttl=ttl)])
+        if len(rows) > size:
+            snapshot = snapshot or ticket(con, "pages", [cmd, kind, rows], owner, ttl=ttl)
+            keyboard.append([key(name, "page", snapshot, target, ttl=ttl)
+                             for name, target in (("‹ Previous", page-1), ("Next ›", page+1))
+                             if 0 <= target * size < len(rows)])
+        keyboard.append([key("Refresh queue" if cmd == "queue" else "Downloads", "queue")])
+    panel(owner, "\n\n".join(lines), keyboard)
+
+
+def callback(query, owner):
+    chat = query.get("message", {}).get("chat", {})
+    sender = query.get("from", {})
+    if (chat.get("type") != "private" or str(chat.get("id")) != owner
+            or str(sender.get("id")) != owner or sender.get("is_bot")):
+        return
+    data = query.get("data", "")
+    if not re.fullmatch(r"pi:[a-f0-9]{16}", data):
+        return
+    telegram("answerCallbackQuery", callback_query_id=query["id"])
+    with closing(db(STATE)) as con:
+        action, *args = take(con, data[3:], "inline", owner, consume=False)
+        if action not in ("page", "queue", "episodes", "releases"):
+            take(con, data[3:], "inline", owner)
+        if action == "page":
+            snapshot, page = args
+            view = take(con, snapshot, "pages", owner, consume=False)
+            return show_rows(owner, *view, page, snapshot)
+        if action == "review":
+            identity, = args
+            review = ticket(con, "removal", identity, owner, ttl=120)
+            return panel(owner, f"Remove this torrent?\n{identity[2]}\n{identity[3]}\n"
+                         "Deleting download files cannot be undone. Media managers may retry.",
+                         [[button(con, owner, label, "decision", mode, review, ttl=120)]
+                          for label, mode in (("Remove · keep files", "remove"),
+                                              ("Delete torrent and files", "delete"))]
+                         + [[button(con, owner, "Cancel", "decision", "cancel", review, ttl=120)]])
+        if action == "decision":
+            mode, review = args
+            identity = take(con, review, "removal", owner)
+            action, args = ("queue", []) if mode == "cancel" else ("change", [mode, identity])
+    if action == "change":
+        mode, identity = args
+        result = worker("download_action", {"action": mode, "identity": identity})
+        if "error" in result:
+            return send(result["error"])
+        action, args = "queue", []
+    if action == "track":
+        selection, kind = args
+        row = dispatch("track", {"selection": selection})
+        return show_rows(owner, "track", kind, row if "error" in row else [row])
+    require(action in ("queue", "episodes", "releases", "grab"), "Unknown button.")
+    reply = shortcut(action, args[0] if args else "", owner)
+    if reply is not None:
+        if action == "grab":
+            with closing(db(STATE)) as con:
+                return panel(owner, reply, [[button(con, owner, "View downloads", "queue")]])
+        send(reply)
+
+
+def shortcut(cmd, arg, owner=None):
+    def results(rows, kind=None):
+        return show_rows(owner, cmd, kind, rows) if owner else format_results(rows)
+
     if cmd in ("help", "start") or cmd not in COMMANDS:
         return "\n".join(f"/{key} — {value}" for key, value in COMMANDS.items()) + (
             "\n\nKinds: movie, series, album, book. Add a title after the kind to filter /library."
@@ -386,7 +499,7 @@ def shortcut(cmd, arg):
         args = {"kind": parts[0]}
         if len(parts) == 2:
             args["term"] = parts[1]
-        return format_results(dispatch("lookup" if cmd == "search" else cmd, args))
+        return results(dispatch("lookup" if cmd == "search" else cmd, args), args["kind"])
     if cmd in ("track", "grab"):
         if not re.fullmatch(r"[0-9a-f]{16}", arg):
             return COMMANDS[cmd]
@@ -399,12 +512,12 @@ def shortcut(cmd, arg):
     if cmd == "episodes":
         if not re.fullmatch(r"[1-9][0-9]{0,9}", arg):
             return COMMANDS[cmd]
-        return format_results(dispatch(cmd, {"series_id": arg}))
+        return results(dispatch(cmd, {"series_id": arg}), "series")
     if cmd == "releases":
         match = re.fullmatch(r"(movie|series|album|book)\s+([1-9][0-9]{0,9})", arg)
         if not match:
             return COMMANDS[cmd]
-        return format_results(dispatch(cmd, {"kind": match[1], "item_id": match[2]}))
+        return results(dispatch(cmd, {"kind": match[1], "item_id": match[2]}), match[1])
     if cmd == "restart":
         if arg not in PORTS:
             return "Usage: /restart NAME — choose " + ", ".join(PORTS)
@@ -418,7 +531,7 @@ def shortcut(cmd, arg):
     if arg:
         return f"Usage: /{cmd}"
     if cmd == "queue":
-        return format_results(dispatch(cmd, {}))
+        return results(worker("telegram_queue", {}) if owner else dispatch(cmd, {}))
     if cmd == "disk":
         return disk_report()
     if cmd == "uptime":
@@ -438,7 +551,7 @@ def handle(msg, owner):
     text = msg["text"].strip()
     if text.startswith("/"):
         parts = text.split(maxsplit=1)
-        reply = shortcut(parts[0][1:].lower(), parts[1] if len(parts) > 1 else "")
+        reply = shortcut(parts[0][1:].lower(), parts[1] if len(parts) > 1 else "", owner)
     else:
         data = http(
             "http://127.0.0.1:18642/v1/chat/completions",
@@ -454,6 +567,8 @@ def handle(msg, owner):
             timeout=560,
         )
         reply = data["choices"][0]["message"]["content"]
+    if reply is None:
+        return
     send(reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False))
 
 
@@ -472,12 +587,18 @@ def poll():
                 "getUpdates",
                 offset=int(offset.read_text()) if offset.exists() else 0,
                 timeout=30,
-                allowed_updates=["message"],
+                allowed_updates=["message", "callback_query"],
             ):
                 # Persist before execution. Never replay a possibly successful action.
                 tmp = offset.with_suffix(".tmp")
                 tmp.write_text(str(update["update_id"] + 1))
                 tmp.replace(offset)
+                if "callback_query" in update:
+                    try:
+                        callback(update["callback_query"], owner)
+                    except Exception as e:
+                        send(safe_error(e) + " Open /queue or repeat the search.")
+                    continue
                 msg = update.get("message", {})
                 if time.time() - msg.get("date", 0) > 600:
                     continue

@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import re
 import shutil
 import sys
 import time
@@ -403,6 +404,38 @@ def clean(plan):
     )
 
 
+def change_download(client, action, identity):
+    require(action in ("stop", "start", "remove", "delete"), "Unknown download action.")
+    digest, added, name, path = identity
+    require(re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", digest), "Invalid torrent.")
+    rows = client("torrents/info", hashes=digest)
+    require(len(rows) == 1 and torrent_identity(rows[0]) == identity,
+            "Download changed. Refresh /queue.")
+    if action in ("remove", "delete"):
+        if action == "delete":
+            root = DATA / "downloads"
+            target = DATA / Path(path).relative_to("/data")
+            require(root.resolve() == root and target.resolve() == target
+                    and root in target.parents and target.exists(),
+                    "Cannot verify download path. Files retained.")
+            for other in client("torrents/info"):
+                if other["hash"] == digest:
+                    continue
+                peer = (DATA / Path(other["content_path"]).relative_to("/data")).resolve()
+                require(peer != target and peer not in target.parents and target not in peer.parents,
+                        "Shared download path. Files retained.")
+        client("torrents/delete", hashes=digest, deleteFiles="true" if action == "delete" else "false")
+    else:
+        if action == "start" and (ETC / "media.fsroot").exists():
+            require(shutil.disk_usage(DATA).free > 4 * 1024**3, "Free disk space before resuming.")
+        client("torrents/" + action, hashes=digest)
+    return {"requested": action}
+
+
+def torrent_identity(row):
+    return [row[k] for k in ("hash", "added_on", "name", "content_path")]
+
+
 def execute(name, a):
     check_mount()
     con = db(BASE / "worker/media.sqlite")
@@ -424,7 +457,9 @@ def execute(name, a):
             dict(title=e.findtext("{*}title"), catalogue=e.findtext("{*}id"))
             for e in feed.findall("{*}entry")[:20]
         ]
-    if name == "queue":
+    if name == "download_action":
+        return change_download(qb(), a["action"], a["identity"])
+    if name in ("queue", "telegram_queue"):
         return [
             dict(
                 {
@@ -438,6 +473,7 @@ def execute(name, a):
                         "amount_left",
                     )
                 },
+                **({"identity": torrent_identity(t)} if name == "telegram_queue" else {}),
                 connected_seeders=t.get("num_seeds"),
                 connected_leechers=t.get("num_leechs"),
                 reported_seeders=t.get("num_complete"),

@@ -97,3 +97,7 @@ To turn off direct management access, run `sudo systemctl disable --now homelab-
 ### Telegram shortcut updates
 
 See the [command guide](../docs/media.md#telegram). The controller registers commands for the owner chat at startup. Before replacing control.py, save a root-only copy and the owner chat's getMyCommands response under /var/backups. Restart only homelab-control.service. Check systemctl is-active, compare getMyCommands with COMMANDS and test /status. To roll back, restore control.py and restart that unit. Restore the saved menu using setMyCommands with the same chat scope or deleteMyCommands if it was empty.
+
+### Inline download controls
+
+Back up control.py and media.py together under a root-only /var/backups directory. Apply both changes and restart only homelab-control.service. The controller polls messages and callback queries. It stores short-lived owner-bound button references in control.sqlite. Queue changes run under the media UID. Verify service health, then use /queue and Refresh queue. To roll back, restore both files with original permissions and restart the controller. Old buttons will stop responding. Use slash commands again.
