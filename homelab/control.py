@@ -15,6 +15,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+import host_jobs
 from common import (
     BASE,
     DATA,
@@ -174,10 +175,9 @@ def administer(p):
         "Plan changed. Request a fresh preview.",
     )
     if action == "reboot":
-        run("shutdown", "-r", "+1")
-        return "Pi reboot scheduled in one minute."
+        return schedule_host_job("/usr/sbin/shutdown", "-r", "+1")
     if action == "tailscale_restart":
-        run("systemctl", "restart", "tailscaled")
+        return schedule_host_job("/usr/bin/systemctl", "restart", "tailscaled")
     elif action == "upgrades":
         return schedule_host_job(
             "/usr/bin/env",
@@ -195,25 +195,17 @@ def administer(p):
                 "/usr/bin/python3", str(HERE / "service.py"), p["service"]
             )
         else:
-            run(STACK, action, p["service"])
-    return "Command completed. Check health for current status."
+            return schedule_host_job(str(STACK), action, p["service"])
 
 
 def schedule_host_job(*argv):
-    import uuid
-
-    unit = "homelab-admin-" + uuid.uuid4().hex[:12]
+    folder = host_jobs.allocate()
     run(
-        "systemd-run",
-        "--quiet",
-        "--unit=" + unit,
-        "--property=RuntimeMaxSec=3600",
-        "--property=StandardOutput=null",
-        "--property=StandardError=null",
-        "--",
-        *argv,
+        "systemd-run", "--quiet", "--expand-environment=no", "--unit=homelab-admin-" + folder.name,
+        "--property=RuntimeMaxSec=3600", "--property=UMask=0077",
+        "--", "/usr/bin/python3", "-I", str(HERE / "host_jobs.py"), folder.name, *argv,
     )
-    return f"Pi job scheduled as {unit}. Use the Pi console for its exit status."
+    return host_jobs.read(folder.name, wait=4)
 
 
 def dispatch(name, a):
@@ -228,10 +220,12 @@ def dispatch(name, a):
         return health()
     if name == "admin":
         return administer(admin_plan(**a))
-    if name == "host_command":
+    if name in ("host_command", "host_output"):
         require(
             (ETC / "host-admin.enabled").is_file(), "Host shell is disabled."
         )
+        if name == "host_output":
+            return host_jobs.read(**a)
         require(
             all(value.isprintable() for value in a.values()),
             "Use a single printable line.",
@@ -609,6 +603,13 @@ def handle(msg, owner):
         reply = data["choices"][0]["message"]["content"]
     if reply is None:
         return
+    if isinstance(reply, dict) and "job" in reply:
+        if reply["state"] == "running":
+            reply = "Job running. Check /status before retrying."
+        elif reply["exit_code"] != 0:
+            reply = f"Command failed (exit {reply['exit_code']}). Check /status."
+        else:
+            reply = "Reboot scheduled in one minute." if text == "/reboot pi" else "Command completed. Check /status."
     send(reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False))
 
 
@@ -653,6 +654,7 @@ def poll():
 
 if __name__ == "__main__":
     os.umask(0o077)
+    threading.Thread(target=host_jobs.reap, daemon=True).start()
     SOCKET.unlink(missing_ok=True)
     with socketserver.UnixStreamServer(str(SOCKET), Handler) as server:
         os.chown(SOCKET, 0, 11002)
