@@ -25,7 +25,13 @@ Use /health to check the Pi. Routine service administration runs directly. Clean
 
 Use /kindle followed by the path inside the books library, such as Author/Title.epub. This explicitly sends a copy to Amazon. Check Kindle before using /resend. If mail size limits prevent delivery, use [Send to Kindle](https://www.amazon.com/sendtokindle) manually. Local deletion leaves personal copies on Apple Books and Kindle. Reading progress is independent.
 
-Request cleanup by exact local file. The assistant checks matching manager records and any single-file seeding link, then proceeds directly. It refuses unmatched, changed and shared packs. Review those manually, unmonitor the relevant item and preserve other files before removing torrent data. Check free space afterwards. Nothing is deleted automatically after playback.
+For a preview, send `/files Dune` or `/files` and tap **Delete…** beside one file. Review its path and any monitoring changes. Choose within two minutes or tap **Cancel**. Confirmations are single-use.
+
+- **Delete library file only** removes the library entry on disk and leaves any download intact. Other hard links keep the space allocated.
+- **Delete and free space** also removes the matched torrent and its link to this file. This option requires exactly two links and a matching torrent containing only that media file and optional artwork. Artwork remains. Other shared packs only allow library removal. A standalone file needs only the library button. Open files can delay space recovery. Check `/disk` afterwards.
+- Both choices are irreversible. The worker checks the file and manager records again, disables monitoring where necessary and requests a Jellyfin refresh. An unmatched manager record or automatic search settings can prevent removal.
+
+Free-form requests to Hermes can run cleanup immediately without the button preview. The assistant checks matching manager records and any single-file seeding link, then proceeds directly. It refuses unmatched, changed and shared packs. Review those manually, unmonitor the relevant item and preserve other files before removing torrent data. Check free space afterwards. Nothing is deleted automatically after playback.
 
 ## Sources
 

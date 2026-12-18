@@ -331,7 +331,7 @@ COMMANDS = {
     "queue": "Download progress, speed and ETA",
     "search": "Search by title, e.g. /search movie Arrival",
     "library": "Browse tracked titles, e.g. /library series",
-    "files": "Find local files, e.g. /files Dune",
+    "files": "Find or delete library files, e.g. /files Dune",
     "track": "Register a search result with /track CODE",
     "episodes": "List episode IDs with /episodes SERIES_ID",
     "releases": "Find downloads with /releases movie ID or /releases series EPISODE_ID",
@@ -429,12 +429,15 @@ def show_rows(owner, cmd, kind, rows, page=0, snapshot=None):
         ttl = 900 if cmd == "releases" else 600
         title = {"search": "Select a title to track", "library": "Library",
                  "episodes": "Choose an episode", "releases": "Choose a release to download",
-                 "queue": "Downloads", "track": "Tracked"}[cmd]
+                 "queue": "Downloads", "track": "Tracked", "files": "Library files"}[cmd]
         lines = [f"{title} · {len(rows)}" if rows else f"{title} · No items found."]
         keyboard = []
         for n, row in enumerate(rows[start:start + size], start + 1):
             label = format_row(row, codes=False)
             lines.append(f"{n}. {label[:620]}")
+            if cmd == "files":
+                keyboard.append([key(f"{n} · Delete… · {Path(row).name[:32]}", "file_review", row)])
+                continue
             if cmd == "queue":
                 identity = row["identity"]
                 stopped = row["state"].startswith(("paused", "stopped"))
@@ -464,6 +467,34 @@ def show_rows(owner, cmd, kind, rows, page=0, snapshot=None):
     panel(owner, "\n\n".join(lines), keyboard)
 
 
+def review_file(con, owner, path):
+    # Avoid dispatch("cleanup"), which executes the model's request immediately.
+    plan = worker("library_preview", {"path": path})
+    if "error" in plan:
+        return send(plan["error"])
+    lines = ["Permanently delete this library file?", path]
+    for record in plan["unmonitor"]:
+        if record["monitored"]:
+            lines.append(f"Also unmonitor {record['entity']}: {record['title']}")
+    choices = []
+    size = plan["bytes_if_unlinked"] / 2**20
+    if "torrent" in plan:
+        lines += ["Library only keeps the torrent and frees no space.",
+                  f"Free space also removes the torrent and this link (~{size:.1f} MiB):",
+                  plan["copy"], "Other files stay on disk."]
+        choices.append(("Delete and free space", "both"))
+    elif plan["identity"][-1] > 1:
+        lines.append("Shared file. Other links stay on disk. No space will be freed.")
+    else:
+        lines.append(f"Estimated space freed: {size:.1f} MiB")
+    choices += [("Delete library file only", "library"), ("Cancel", "cancel")]
+    text = "\n".join(lines + ["Choose within two minutes. This cannot be undone."])
+    require(len(text) <= 3900, "Preview too long. Review locally.")
+    review = ticket(con, "library_delete", plan, owner, ttl=120)
+    panel(owner, text, [[button(con, owner, label, "file_decision", mode, review, ttl=120)]
+                        for label, mode in choices])
+
+
 def callback(query, owner):
     chat = query.get("message", {}).get("chat", {})
     sender = query.get("from", {})
@@ -482,6 +513,18 @@ def callback(query, owner):
             snapshot, page = args
             view = take(con, snapshot, "pages", owner, consume=False)
             return show_rows(owner, *view, page, snapshot)
+        if action == "file_review":
+            return review_file(con, owner, args[0])
+        if action == "file_decision":
+            mode, review = args
+            plan = take(con, review, "library_delete", owner)
+            if mode == "cancel":
+                return send("Cancelled. No files changed.")
+            result = worker("library_delete", {"mode": mode, "plan": plan})
+            if "error" in result:
+                return send(result["error"])
+            return send(f"Removed {result['removed']}\n{result['refresh']}\n"
+                        f"Free space change: {result['free_space_change'] / 2**20:+.1f} MiB")
         if action == "review":
             identity, = args
             review = ticket(con, "removal", identity, owner, ttl=120)
@@ -559,7 +602,7 @@ def shortcut(cmd, arg, owner=None):
             return COMMANDS[cmd]
         return dispatch("admin", {"action": "reboot"})
     if cmd == "files":
-        return format_results(dispatch(cmd, {"term": arg} if arg else {}))
+        return results(dispatch(cmd, {"term": arg} if arg else {}))
     if arg:
         return f"Usage: /{cmd}"
     if cmd == "queue":

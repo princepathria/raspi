@@ -338,6 +338,46 @@ def preview(relative, client):
     return plan
 
 
+def library_preview(relative, client):
+    """Offer torrent removal only for one exact media link plus optional artwork."""
+    p = relative_file(LIB, relative)
+    identity = file_id(p)
+    size, links = identity[2], identity[-1]
+    plan = dict(path=relative, identity=identity, unmonitor=monitoring(relative),
+                bytes_if_unlinked=size if links == 1 else 0)
+    if links != 2:
+        return plan
+    matches = []
+    for row in client("torrents/info"):
+        content = row.get("content_path", "")
+        if not content.startswith("/data/downloads/"):
+            continue
+        target = DATA / content.removeprefix("/data/")
+        if target.resolve() != target:
+            continue
+        files = target.rglob("*") if target.is_dir() else [target]
+        linked = []
+        safe = True
+        for item in files:
+            if item.is_symlink():
+                safe = False
+            elif item.is_file():
+                if item.samefile(p):
+                    linked.append(item)
+                elif item.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+                    safe = False
+        if linked:
+            if not safe or len(linked) != 1:
+                return plan
+            matches.append((row, linked[0]))
+    if len(matches) == 1:
+        row, copy = matches[0]
+        require(re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", row["hash"]), "Invalid torrent.")
+        plan.update(torrent=row["hash"], added_on=row["added_on"],
+                    copy=str(copy.relative_to(DATA)), bytes_if_unlinked=size)
+    return plan
+
+
 def unmonitor(records):
     for row in records:
         if not row["monitored"]:
@@ -354,10 +394,11 @@ def unmonitor(records):
         )
 
 
-def clean(plan):
+def clean(plan, mode=None):
     client = qb()
+    inspect = library_preview if mode else preview
     require(
-        preview(plan["path"], client) == plan,
+        inspect(plan["path"], client) == plan,
         "Files or torrent changed. Request a new preview.",
     )
     # The installation uses manual-only searches. Refuse cleanup if RSS was enabled later.
@@ -374,18 +415,23 @@ def clean(plan):
     p = relative_file(LIB, plan["path"])
     unmonitor(plan["unmonitor"])
     before = shutil.disk_usage(DATA).free
-    if "torrent" in plan:
+    require(file_id(p) == plan["identity"], "File changed during cleanup.")
+    if "torrent" in plan and mode != "library":
         q = relative_file(DATA, plan["copy"])
+        require(q.samefile(p), "Download changed during cleanup.")
         client("torrents/delete", hashes=plan["torrent"], deleteFiles="false")
-        require(
-            not any(t["hash"] == plan["torrent"] for t in client("torrents/info")),
-            "Torrent removal pending. No files removed. Inspect before retrying.",
-        )
+        for _ in range(10):
+            if not any(t["hash"] == plan["torrent"] for t in client("torrents/info")):
+                break
+            time.sleep(0.2)
+        else:
+            raise Refuse("Torrent removal pending. No files removed. Inspect before retrying.")
         require(
             q.samefile(p) and file_id(p) == plan["identity"],
             "File changed during cleanup.",
         )
         q.unlink()
+        require(file_id(p) == plan["identity"][:-1] + [1], "Library file changed.")
     p.unlink()
     refresh = "Jellyfin refresh requested"
     try:
@@ -439,6 +485,12 @@ def torrent_identity(row):
 def execute(name, a):
     check_mount()
     con = db(BASE / "worker/media.sqlite")
+    if name == "library_preview":
+        return library_preview(a["path"], qb())
+    if name == "library_delete":
+        require(a["mode"] in ("library", "both"), "Unknown deletion mode.")
+        require(a["mode"] != "both" or "torrent" in a["plan"], "No matching torrent.")
+        return clean(a["plan"], a["mode"])
     if name == "approved":
         if a["action"] == "cleanup":
             return clean(a)

@@ -103,3 +103,69 @@ class InlineTests(unittest.TestCase):
             client.side_effect = [[row], [row, dict(row, hash="b"*40)]]
             with self.assertRaises(common.Refuse):
                 media.change_download(client, "delete", self.identity)
+
+    def test_library_buttons_require_one_owner_decision(self):
+        path = "movies/Film.mkv"
+        plan = dict(path=path, copy="downloads/Film.mkv", torrent="a"*40,
+                    bytes_if_unlinked=123, unmonitor=[])
+        for label, mode in (("Cancel", "cancel"), ("Delete and free", "both"),
+                            ("Delete library file", "library")):
+            with patch.object(control, "worker", side_effect=[
+                [path], plan, dict(removed=path, refresh="requested", free_space_change=0)
+            ]) as worker, patch.object(control, "send"):
+                control.shortcut("files", "Film", "42")
+                self.tap(self.find("Delete…"))
+                worker.assert_called_with("library_preview", {"path": path})
+                other = self.find("Delete and free")
+                self.tap(other, sender=7)
+                self.assertEqual(worker.call_count, 2)
+                self.tap(self.find(label))
+                if mode == "cancel":
+                    self.assertEqual(worker.call_count, 2)
+                else:
+                    worker.assert_called_with("library_delete", {"mode": mode, "plan": plan})
+                with self.assertRaises(common.Refuse):
+                    self.tap(other)
+
+    def test_library_cleanup_modes(self):
+        for mode in ("library", "both", "shared", "changed"):
+            data = self.root / mode
+            lib = data / "library"
+            movie = lib / "movies/Film.mkv"
+            copy = data / "downloads/Film/Film.mkv"
+            movie.parent.mkdir(parents=True)
+            copy.parent.mkdir(parents=True)
+            movie.write_bytes(b"movie")
+            copy.hardlink_to(movie)
+            poster = copy.with_suffix(".jpg")
+            poster.write_bytes(b"poster")
+            if mode == "shared":
+                (copy.parent / "second.mkv").touch()
+            row = dict(hash="a"*40, added_on=123, content_path="/data/downloads/Film")
+            client = Mock(return_value=[row])
+            with (patch.object(media, "LIB", lib), patch.object(media, "DATA", data),
+                  patch.object(media, "qb", return_value=client),
+                  patch.object(media, "monitoring", return_value=[dict(monitored=False)]),
+                  patch.object(media, "api", return_value=[]),
+                  patch.object(media, "settings", side_effect=OSError)):
+                plan = media.library_preview("movies/Film.mkv", client)
+                if mode == "shared":
+                    self.assertNotIn("torrent", plan)
+                    self.assertEqual(plan["bytes_if_unlinked"], 0)
+                    continue
+                self.assertEqual(plan["bytes_if_unlinked"], 5)
+                if mode == "changed":
+                    movie.write_bytes(b"replacement")
+                    with self.assertRaises(common.Refuse):
+                        media.clean(plan, "both")
+                    self.assertTrue(movie.exists() and copy.exists())
+                    continue
+                client.side_effect = [[row], None, []]
+                media.clean(plan, mode)
+                self.assertFalse(movie.exists())
+                self.assertEqual(copy.exists(), mode == "library")
+                self.assertEqual(poster.read_bytes(), b"poster")
+                if mode == "both":
+                    client.assert_any_call("torrents/delete", hashes=row["hash"], deleteFiles="false")
+                else:
+                    self.assertEqual(client.call_count, 2)
