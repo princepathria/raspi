@@ -162,7 +162,7 @@ class InlineTests(unittest.TestCase):
                     continue
                 client.side_effect = [[row], None, []]
                 self.assertEqual(media.clean(plan, mode)["refresh"], "requested")
-                refresh.assert_called_once_with()
+                refresh.assert_called_once_with(True)
                 self.assertFalse(movie.exists())
                 self.assertEqual(copy.exists(), mode == "library")
                 self.assertEqual(poster.read_bytes(), b"poster")

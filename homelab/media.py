@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import time
 from http.cookiejar import CookieJar
 from pathlib import Path
@@ -438,7 +439,7 @@ def clean(plan, mode=None):
     return dict(
         removed=plan["path"],
         free_space_change=shutil.disk_usage(DATA).free - before,
-        refresh=refresh_jellyfin(),
+        refresh=refresh_jellyfin(folder == 'movies'),
     )
 
 
@@ -452,19 +453,43 @@ def remove_empty_movie_folder(folder):
             pass
 
 
-def refresh_jellyfin():
+def scan_empty_movies(base, headers, movies):
+    # Jellyfin skips empty roots. Keep a non-media file until the scan completes.
+    def last_scan():
+        tasks = http(base + "/ScheduledTasks", headers=headers, timeout=4)
+        task = next(t for t in tasks if t["Key"] == "RefreshLibrary")
+        return task.get("LastExecutionResult") or {}
+
+    previous = last_scan().get("EndTimeUtc")
+    with tempfile.NamedTemporaryFile(dir=movies, prefix="scan-", suffix=".txt"):
+        http(base + "/Library/Refresh", b"", headers, timeout=15)
+        for _ in range(12):
+            time.sleep(1)
+            current = last_scan()
+            if current.get("EndTimeUtc") != previous:
+                if current.get("Status") == "Completed":
+                    return "Jellyfin refresh completed"
+                return "Jellyfin scan failed. Check the library manually."
+    return "Jellyfin refresh requested. Check the empty library manually."
+
+
+def refresh_jellyfin(movie_removed=False):
     """Request a scan without turning a completed deletion into a retry."""
     try:
         cfg = settings()
         token = cfg.get("jellyfin_key", "").strip()
         if not token:
             return "Jellyfin refresh skipped. Configure a refresh API key."
-        http(
-            "http://" + cfg["jellyfin_host"] + ":8096/Library/Refresh",
-            b"",
-            {"Authorization": f'MediaBrowser Token="{token}"'},
-            timeout=15,
-        )
+        base = "http://" + cfg["jellyfin_host"] + ":8096"
+        headers = {"Authorization": f'MediaBrowser Token="{token}"'}
+        movies = LIB / "movies"
+        if movie_removed and movies.resolve() == movies and not any(movies.iterdir()):
+            try:
+                return scan_empty_movies(base, headers, movies)
+            except (OSError, StopIteration, ValueError):
+                # A normal refresh can still work without task access or write access.
+                pass
+        http(base + "/Library/Refresh", b"", headers, timeout=15)
         return "Jellyfin refresh requested"
     except HTTPError as exc:
         exc.close()

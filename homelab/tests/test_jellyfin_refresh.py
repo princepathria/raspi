@@ -51,3 +51,18 @@ class JellyfinRefreshTests(unittest.TestCase):
             self.assertFalse(title.exists())
             media.remove_empty_movie_folder(root)
             self.assertTrue(root.exists())
+
+    @patch.object(media.time, "sleep")
+    def test_last_movie_scan(self, sleep):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(media, "LIB", Path(tmp).resolve()):
+            movies = media.LIB / "movies"
+            movies.mkdir()
+            def request(url, *args, **kwargs):
+                if url.endswith("/Library/Refresh"):
+                    self.assertEqual(len(list(movies.glob("scan-*.txt"))), 1)
+                    return
+                return [{"Key": "RefreshLibrary", "LastExecutionResult": {
+                    "EndTimeUtc": str(sleep.call_count), "Status": "Completed"}}]
+            with patch.object(media, "http", side_effect=request):
+                self.assertEqual(media.refresh_jellyfin(True), "Jellyfin refresh completed")
+            self.assertEqual(list(movies.iterdir()), [])
