@@ -72,6 +72,45 @@ def lock_down(address, backup):
     )
 
 
+def lan_socket(app, address, interface):
+    # BindToDevice orders against the NIC. FreeBind allows DHCP to finish later.
+    # Waiting for network-online here creates a cycle through sockets.target.
+    return f"""[Unit]
+Description=LAN access to {app}
+
+[Socket]
+ListenStream={address}:{PORTS[app]}
+BindToDevice={interface}
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target
+"""
+
+
+def install_units(files, backup):
+    changes = {}
+    for name, contents in files.items():
+        path = UNITS / name
+        require(not path.is_symlink(), f"Review linked unit {path}.")
+        if path.exists():
+            old = path.read_text()
+            if old == contents:
+                continue
+            legacy = contents.replace(
+                "\n\n[Socket]", "\nWants=network-online.target\nAfter=network-online.target\n\n[Socket]"
+            )
+            require(name.endswith(".socket") and old == legacy,
+                    f"Review existing unit {path} before changing the listener.")
+            (backup / name).write_text(old)
+        changes[path] = contents
+    for path, contents in changes.items():
+        with tempfile.NamedTemporaryFile(mode="w", dir=UNITS, delete=False) as tmp:
+            tmp.write(contents)
+            os.fchmod(tmp.fileno(), 0o644)
+        os.replace(tmp.name, path)
+
+
 def publish(address, interface):
     require(os.geteuid() == 0, "Run as root.")
     addr = ipaddress.IPv4Address(address)
@@ -109,30 +148,8 @@ NoNewPrivileges=yes
 """
     }
     for app, name in zip(apps, names):
-        files[name] = f"""[Unit]
-Description=LAN access to {app}
-Wants=network-online.target
-After=network-online.target
-
-[Socket]
-ListenStream={address}:{PORTS[app]}
-BindToDevice={interface}
-FreeBind=yes
-
-[Install]
-WantedBy=sockets.target
-"""
-    for name, contents in files.items():
-        path = UNITS / name
-        require(
-            not path.exists() or path.read_text() == contents,
-            f"Review existing unit {path} before changing the listener.",
-        )
-    for name, contents in files.items():
-        path = UNITS / name
-        if not path.exists():
-            path.write_text(contents)
-            path.chmod(0o644)
+        files[name] = lan_socket(app, address, interface)
+    install_units(files, backup)
 
     # Check the backend before publishing. Verify the device-bound sockets
     # afterwards from a different machine on the physical LAN.

@@ -21,7 +21,7 @@ from configure import keys, roots
 from jellyfin_libraries import ensure_libraries, prepare_watch_roots
 from link import downloads, indexers, torznab
 from media import KINDS, api, qb, settings
-from publish_lan import ensure_private_api
+from publish_lan import ensure_private_api, lan_socket
 from service import STACK, ready
 from setup import account, kindle, save, telegram
 
@@ -326,9 +326,9 @@ def publish(profile, apps, state):
                 f"[Service]\nExecStart={PROXY} --exit-idle-time=5min 127.0.0.1:{port}\n"
                 "DynamicUser=yes\nNoNewPrivileges=yes\n"
             )
-            socket = (
+            socket = lan_socket(app, addr, interface) if network == "lan" else (
                 "[Unit]\nAfter=network-online.target\nWants=network-online.target\n"
-                + ("After=tailscaled.service\nWants=tailscaled.service\n" if network == "tailnet" else "")
+                "After=tailscaled.service\nWants=tailscaled.service\n"
                 + f"[Socket]\nListenStream={addr}:{port}\nBindToDevice={interface}\n"
                 + "FreeBind=yes\n[Install]\nWantedBy=sockets.target\n"
             )
