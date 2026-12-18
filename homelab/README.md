@@ -121,3 +121,9 @@ Back up control.py, mcp_client.py, bridge/client.py and any prior host_jobs.py u
 ### Library deletion buttons
 
 Back up control.py and media.py with their permissions in a root-only directory. Apply the matching changes and restart homelab-control.service only. Verify the owner menu, /files listing and a preview with Cancel. Test destructive paths on temporary files only. The media worker starts per request. Restore both saved files and restart the controller to roll back code. Recover deleted media separately from a backup. See the [owner guide](../docs/media.md#telegram).
+
+### Automatic movie and episode imports
+
+Jellyfin watches the local library bind mount. Radarr and Sonarr import into /data/library/movies and /data/library/tv, visible as /library/movies and /library/tv. Download completion alone does not put a file in Jellyfin. No downloader webhook is required.
+
+Before changing an existing server, save the authenticated /Library/VirtualFolders response in a root-only backup. Enable real-time monitoring for Movies and TV in the Jellyfin dashboard and add any missing TV Shows library at /library/tv. Jellyfin can skip empty directories. Keep an empty homelab-library.txt in each selected movie and TV root, then start one library scan and check the Jellyfin logs for "Watching directory" on each path. The setup wizard does this for selected movie and TV libraries. Allow the configured monitoring delay (typically a minute) after an import. Verify each with a permitted sample in a newly created title directory and a season folder for TV. Wait for indexing and check the exact Movie and Episode paths without starting a manual scan. Remove test files and verify the catalog clears. To roll back, restore the previous monitoring settings and remove only newly created library definitions in Jellyfin, preserving media files.

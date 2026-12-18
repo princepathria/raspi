@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from common import BASE, ETC, PORTS, SYSTEM_RESERVE, check_mount, http, require, safe_error
 from configure import keys, roots
+from jellyfin_libraries import ensure_libraries, prepare_watch_roots
 from link import downloads, indexers, torznab
 from media import KINDS, api, qb, settings
 from publish_lan import ensure_private_api
@@ -245,17 +246,10 @@ def jellyfin(credentials, profile):
     login = http(base + "/Users/AuthenticateByName",
                  dict(Username=credentials["username"], Pw=credentials["password"]), headers)
     headers["Authorization"] += ', Token="' + login["AccessToken"] + '"'
-    from urllib.parse import urlencode
-    folders = http(base + "/Library/VirtualFolders", headers=headers)
-    types = {"movies": "movies", "tv": "tvshows", "music": "music", "books": "books"}
-    titles = {"movies": "Movies", "tv": "TV", "music": "Music", "books": "Books"}
-    for folder in profile["media"]:
-        path = f"/library/{folder}"
-        if any(path in x["Locations"] for x in folders):
-            continue
-        query = urlencode(dict(name=titles[folder], collectionType=types[folder], refreshLibrary="true"))
-        options = {"PathInfos": [{"Path": path}]}
-        http(base + "/Library/VirtualFolders?" + query, {"LibraryOptions": options}, headers)
+    prepare_watch_roots(profile["media"])
+    ensure_libraries(base, headers, profile["media"])
+    if set(profile["media"]) & {"movies", "tv"}:
+        http(base + "/Library/Refresh", b"", headers)
     if profile["audio"] or profile["subtitles"]:
         user = login["User"]
         configuration = user["Configuration"]
