@@ -16,6 +16,7 @@ from contextlib import closing
 from pathlib import Path
 
 import host_jobs
+import ready_alerts
 from common import (
     BASE,
     DATA,
@@ -48,8 +49,12 @@ def telegram(method, **body):
     )["result"]
 
 
+def notify_owner(text):
+    return telegram("sendMessage", chat_id=conf()["owner"], text=text[:3900])
+
+
 def send(text):
-    telegram("sendMessage", chat_id=conf()["owner"], text=text[:3900])
+    notify_owner(text)
 
 
 def run(*argv, timeout=90):
@@ -664,6 +669,7 @@ def poll():
         register_commands(owner)
     except Exception as e:
         print("Telegram menu:", safe_error(e), flush=True)
+    threading.Thread(target=ready_alerts.watch, args=(STATE, notify_owner), daemon=True).start()
     offset = BASE / "offset"
     while True:
         try:

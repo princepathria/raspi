@@ -8,6 +8,8 @@ in the setup profile.
 
 ## Telegram
 
+The private bot sends a **Movie ready in Jellyfin** or **Episode ready in Jellyfin** alert after Jellyfin indexes the imported file and reports a video stream. The controller checks every 20 seconds and waits for two matching file checks. Allow roughly one to two minutes after import with the default library monitoring delay. Seeding can continue. A finished torrent waiting for import won't trigger a message. Manual library additions and replacement editions can also trigger alerts. Existing titles are skipped when the notifier first starts.
+
 Open the owner chat menu or send /help. Shortcuts work directly through the controller even if the model is offline.
 
 - Use /power for current and since-boot firmware warnings. A clear current reading can coexist with earlier voltage drops. These flags do not measure input volts or identify the failing component.
