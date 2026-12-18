@@ -78,13 +78,50 @@ def worker(name, args):
     return json.loads(p.stdout)
 
 
+POWER_FLAGS = ("undervoltage", "frequency_capped", "throttled", "soft_temperature_limit")
+
+
+def power_status():
+    try:
+        raw = run("/usr/bin/vcgencmd", "get_throttled", timeout=4)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return {"error": "Power status unavailable. Check vcgencmd and firmware access."}
+    match = re.fullmatch(r"throttled=(0x[0-9a-fA-F]{1,8})", raw)
+    if not match:
+        return {"error": "Unknown power status. Unexpected vcgencmd response."}
+    bits = int(match[1], 16)
+
+    def flags(offset):
+        return {name: bool(bits & (1 << (offset + n))) for n, name in enumerate(POWER_FLAGS)}
+
+    return {"flags": hex(bits), "now": flags(0), "since_boot": flags(16),
+            "sampled_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+
+
+def power_report():
+    power = power_status()
+    if "error" in power:
+        return power["error"]
+
+    def summary(key):
+        active = [name.replace("_", " ") for name, value in power[key].items() if value]
+        return ", ".join(active) or "no power or throttling flags"
+
+    return (f"Now: {summary('now')}\nSince boot: {summary('since_boot')}\n"
+            f"Firmware: {power['flags']} · {power['sampled_at']}")
+
+
 def health():
-    result = {
-        "root_free": shutil.disk_usage("/").free,
-        "memory": run("free", "-h"),
-        "tailscale": run("systemctl", "is-active", "tailscaled"),
-        "services": run(STACK, "ps", "--format", "{{.Service}} {{.State}} {{.Health}}"),
-    }
+    result = {"power": power_status(), "root_free": shutil.disk_usage("/").free}
+    for key, command in (
+        ("memory", ("free", "-h")),
+        ("tailscale", ("systemctl", "is-active", "tailscaled")),
+        ("services", (STACK, "ps", "--format", "{{.Service}} {{.State}} {{.Health}}")),
+    ):
+        try:
+            result[key] = run(*command, timeout=8)
+        except (OSError, subprocess.SubprocessError):
+            result[key] = "unavailable"
     try:
         check_mount()
         result["media_free"] = shutil.disk_usage(DATA).free
@@ -294,6 +331,7 @@ COMMANDS = {
     "status": "Pi and service overview",
     "disk": "Free system and media space",
     "temp": "CPU temperature",
+    "power": "Undervoltage and throttling now and since boot",
     "uptime": "Time since boot",
     "services": "Container state and health",
     "queue": "Download progress, speed and ETA",
@@ -536,12 +574,14 @@ def shortcut(cmd, arg, owner=None):
         return disk_report()
     if cmd == "uptime":
         return run("uptime", "-p")
+    if cmd == "power":
+        return power_report()
     if cmd == "temp":
         return f"CPU: {int(Path('/sys/class/thermal/thermal_zone0/temp').read_text()) / 1000:.1f} °C"
     if cmd == "services":
         return run(STACK, "ps", "--all", "--format", "{{.Service}} {{.State}} {{.Health}}") or "No containers."
     if cmd == "status":
-        return "\n".join(shortcut(key, "") for key in ("uptime", "temp", "disk", "services"))
+        return "\n".join(shortcut(key, "") for key in ("power", "uptime", "temp", "disk", "services"))
     return health()
 
 

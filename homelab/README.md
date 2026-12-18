@@ -101,3 +101,9 @@ See the [command guide](../docs/media.md#telegram). The controller registers com
 ### Inline download controls
 
 Back up control.py and media.py together under a root-only /var/backups directory. Apply both changes and restart only homelab-control.service. The controller polls messages and callback queries. It stores short-lived owner-bound button references in control.sqlite. Queue changes run under the media UID. Verify service health, then use /queue and Refresh queue. To roll back, restore both files with original permissions and restart the controller. Old buttons will stop responding. Use slash commands again.
+
+### Power diagnostics
+
+On Raspberry Pi OS Trixie, raspi-utils-core provides /usr/bin/vcgencmd. The host controller runs only the fixed get_throttled query for /power and the power field in MCP health. No container device mapping is needed. If unavailable, verify the utility and access to the firmware on the host. See the [firmware flag definitions](https://www.raspberrypi.com/documentation/computers/os.html#get_throttled).
+
+Before updating, preserve control.py, mcp_client.py, bridge/client.py and the owner command list in a root-only backup. Install the matching controller and both client copies. Restart homelab-control and refresh the Hermes gateway for the new tool description. Verify /power, the health tool and the gateway health check. Compare nearby samples with sudo vcgencmd get_throttled. Intermittent events can change the current bits between samples. Restore the saved files and restart both services to roll back. The controller re-registers its menu on startup.

@@ -5,7 +5,7 @@ import socket
 import sys
 
 TOOLS = {
-    "health": ("Pi space, memory, temperature, service and routing status.", ""),
+    "health": ("Check Raspberry Pi power supply issues with vcgencmd get_throttled. Reports undervoltage, throttling, frequency capping and soft temperature limit now and since boot, plus space, memory, temperature, services and routing. No input voltage measurement.", ""),
     "queue": (
         "Download progress, speed, ETA, and connected and reported seeders and leechers.",
         "",

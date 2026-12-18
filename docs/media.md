@@ -10,6 +10,7 @@ in the setup profile.
 
 Open the owner chat menu or send /help. Shortcuts work directly through the controller even if the model is offline.
 
+- Use /power for current and since-boot firmware warnings. A clear current reading can coexist with earlier voltage drops. These flags do not measure input volts or identify the failing component.
 - Check /status, /health, /uptime, /temp, /disk and /services. Use /queue for progress, speed and ETA.
 - Try /search movie Arrival. Tap **Track** on the matching title, then **Releases**. For a series, tap **Episodes**, then **Releases** for one episode. Use Next and Previous to browse pages. For existing titles, start at /library movie or /library series. Available kinds are movie, series, album and book.
 - Check the title, size, quality and season scope before tapping **Download**. This submits immediately. Rejected releases have no download button. Use **View downloads** to check progress. Search selections last ten minutes and releases last fifteen. Repeat the search if a button expires.
