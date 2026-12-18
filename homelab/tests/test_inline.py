@@ -147,7 +147,7 @@ class InlineTests(unittest.TestCase):
                   patch.object(media, "qb", return_value=client),
                   patch.object(media, "monitoring", return_value=[dict(monitored=False)]),
                   patch.object(media, "api", return_value=[]),
-                  patch.object(media, "settings", side_effect=OSError)):
+                  patch.object(media, "refresh_jellyfin", return_value="requested") as refresh):
                 plan = media.library_preview("movies/Film.mkv", client)
                 if mode == "shared":
                     self.assertNotIn("torrent", plan)
@@ -161,7 +161,8 @@ class InlineTests(unittest.TestCase):
                     self.assertTrue(movie.exists() and copy.exists())
                     continue
                 client.side_effect = [[row], None, []]
-                media.clean(plan, mode)
+                self.assertEqual(media.clean(plan, mode)["refresh"], "requested")
+                refresh.assert_called_once_with()
                 self.assertFalse(movie.exists())
                 self.assertEqual(copy.exists(), mode == "library")
                 self.assertEqual(poster.read_bytes(), b"poster")

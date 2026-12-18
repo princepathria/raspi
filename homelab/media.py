@@ -8,6 +8,7 @@ import sys
 import time
 from http.cookiejar import CookieJar
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, build_opener
 
@@ -433,21 +434,43 @@ def clean(plan, mode=None):
         q.unlink()
         require(file_id(p) == plan["identity"][:-1] + [1], "Library file changed.")
     p.unlink()
-    refresh = "Jellyfin refresh requested"
-    try:
-        cfg = settings()
-        http(
-            "http://" + cfg["jellyfin_host"] + ":8096/Library/Refresh",
-            b"",
-            {"X-Emby-Token": cfg["jellyfin_key"]},
-        )
-    except Exception:
-        refresh = "Refresh Jellyfin manually"
+    remove_empty_movie_folder(p.parent)
     return dict(
         removed=plan["path"],
         free_space_change=shutil.disk_usage(DATA).free - before,
-        refresh=refresh,
+        refresh=refresh_jellyfin(),
     )
+
+
+def remove_empty_movie_folder(folder):
+    # Only a direct title directory, never the library root or a nested tree.
+    if folder.parent == LIB / "movies":
+        try:
+            folder.rmdir()
+        except OSError:
+            # Sidecars, other editions or a concurrent import must survive.
+            pass
+
+
+def refresh_jellyfin():
+    """Request a scan without turning a completed deletion into a retry."""
+    try:
+        cfg = settings()
+        token = cfg.get("jellyfin_key", "").strip()
+        if not token:
+            return "Jellyfin refresh skipped. Configure a refresh API key."
+        http(
+            "http://" + cfg["jellyfin_host"] + ":8096/Library/Refresh",
+            b"",
+            {"Authorization": f'MediaBrowser Token="{token}"'},
+            timeout=15,
+        )
+        return "Jellyfin refresh requested"
+    except HTTPError as exc:
+        exc.close()
+        return f"Jellyfin refresh failed (HTTP {exc.code}). Check access and scan manually."
+    except Exception:
+        return "Jellyfin refresh unavailable. Check settings and scan manually."
 
 
 def change_download(client, action, identity):
