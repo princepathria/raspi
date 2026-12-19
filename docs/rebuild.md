@@ -34,7 +34,7 @@ To roll back, stop transfers, detach USB as below, shut down, disconnect power a
 
 ## Optional USB library
 
-After the [Jellyfin key step](#jellyfin-scans-and-ready-alerts), follow the [one-time USB setup](../homelab/README.md#optional-usb-archive). Leave storage set to system. Later connections trigger a read-only mount and Jellyfin scan automatically. Before unplugging, stop playback and run `ssh -t ALIAS sudo /opt/homelab/archive.sh detach` from the Mac.
+After the [Jellyfin key step](#jellyfin-scans-and-ready-alerts), follow the [one-time USB setup](../homelab/README.md#optional-usb-archive). Leave storage set to system. Later connections trigger a read-only mount and Jellyfin scan automatically. Before unplugging, stop playback, send `/eject` in the private owner chat and tap **Eject USB**. Wait for **Safe to unplug now**. Alternatively run `ssh -t ALIAS sudo /opt/homelab/archive.sh detach` from the Mac.
 
 ## Recover from a paused Tailscale installation
 

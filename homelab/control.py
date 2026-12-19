@@ -329,6 +329,7 @@ COMMANDS = {
     "help": "Show commands and examples",
     "status": "Pi and service overview",
     "disk": "Free system and media space",
+    "eject": "Safely unmount the USB archive",
     "temp": "CPU temperature",
     "power": "Undervoltage and throttling now and since boot",
     "uptime": "Time since boot",
@@ -514,6 +515,9 @@ def callback(query, owner):
         action, *args = take(con, data[3:], "inline", owner, consume=False)
         if action not in ("page", "queue", "episodes", "releases"):
             take(con, data[3:], "inline", owner)
+        if action == "usb_eject":
+            from usb_eject import eject
+            return send(eject())
         if action == "page":
             snapshot, page = args
             view = take(con, snapshot, "pages", owner, consume=False)
@@ -612,6 +616,13 @@ def shortcut(cmd, arg, owner=None):
         return f"Usage: /{cmd}"
     if cmd == "queue":
         return results(worker("telegram_queue", {}) if owner else dispatch(cmd, {}))
+    if cmd == "eject":
+        if not owner or not (ETC / "archive.uuid").is_file():
+            return "No USB archive configured."
+        with closing(db(STATE)) as con:
+            confirm = button(con, owner, "Eject USB", "usb_eject", ttl=60)
+        return panel(owner, "Stop playback first. Tap within 60 seconds and wait for the safe "
+                     "removal reply before unplugging. Ignore this prompt to cancel.", [[confirm]])
     if cmd == "disk":
         return disk_report()
     if cmd == "uptime":

@@ -33,6 +33,21 @@ class InlineTests(unittest.TestCase):
         control.callback({"id": "test", "data": data, "from": {"id": sender},
                           "message": {"chat": {"type": chat, "id": 42}}}, "42")
 
+    def test_eject_is_private_confirmed_and_single_use(self):
+        (self.root / "archive.uuid").write_text("trusted")
+        (self.root / "telegram.json").write_text('{"owner":"42"}')
+        with patch.object(control, "ETC", self.root), patch("usb_eject.eject", return_value="done") as eject:
+            self.assertEqual(control.shortcut("eject", "other", "42"), "Usage: /eject")
+            control.shortcut("eject", "", "42")
+            key = self.find("Eject USB")
+            self.tap(key, sender=7)
+            self.tap(key, chat="group")
+            eject.assert_not_called()
+            self.tap(key)
+            with self.assertRaises(common.Refuse):
+                self.tap(key)
+            eject.assert_called_once_with()
+
     def test_tv_flow(self):
         with patch.object(control, "dispatch") as call:
             call.side_effect = [

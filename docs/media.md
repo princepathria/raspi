@@ -13,6 +13,7 @@ The private bot sends a **Movie ready in Jellyfin** or **Episode ready in Jellyf
 Open the owner chat menu or send /help. Shortcuts work directly through the controller even if the model is offline.
 
 - Use /power for current and since-boot firmware warnings. A clear current reading can coexist with earlier voltage drops. These flags do not measure input volts or identify the failing component.
+- To unplug the optional USB archive, stop Jellyfin playback, including paused sessions. Send `/eject` in your private owner chat. Tap **Eject USB** within 60 seconds. Ignore the button to cancel. Wait for **Safe to unplug now** before removing the drive. If the bot is silent or reports a problem, leave the drive connected, close any open files and retry with a fresh command. Reconnect the drive to bring the USB libraries back automatically.
 - Check /status, /health, /uptime, /temp, /disk and /services. Use /queue for progress, speed and ETA.
 - Try /search movie Arrival. Tap **Track** on the matching title, then **Releases**. For a series, tap **Episodes**, then **Releases** for one episode. Use Next and Previous to browse pages. For existing titles, start at /library movie or /library series. Available kinds are movie, series, album and book.
 - Check the title, size, quality and season scope before tapping **Download**. This submits immediately. Rejected releases have no download button. Use **View downloads** to check progress. Search selections last ten minutes and releases last fifteen. Repeat the search if a button expires.
