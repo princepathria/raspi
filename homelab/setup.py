@@ -95,9 +95,9 @@ def telegram():
             + " and owner ID "
             + owner
             + ". Type YES to enable polling:"
-        )
-        == "YES",
-        "Cancelled.",
+        ).casefold()
+        == "yes",
+        "Cancelled. Telegram settings were not saved. Enter YES to confirm.",
     )
     save(ETC / "telegram.json", json.dumps(dict(token=token, owner=owner)))
     subprocess.run(

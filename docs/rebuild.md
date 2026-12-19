@@ -79,3 +79,23 @@ After Telegram setup, import a permitted movie or episode. Check that Jellyfin s
 ## Verify after restarting
 
 Allow several minutes for sequential startup. Check `systemctl is-active homelab-media homelab-control homelab-space-guard.timer tailscaled docker` over SSH. If the media unit is still activating, check `systemctl status homelab-media --no-pager`. Jellyfin can briefly return HTTP 503 or reset a connection even after its health probe first passes. Wait for startup to finish and rerun the key helper. Do not regenerate credentials to fix a startup delay. From the Mac rerun the status command, check each URL and verify normal playback separately. If a service fails, inspect its local logs privately before retrying.
+
+## When the private Telegram bot is silent
+
+A running controller can serve Hermes without polling Telegram. On the Mac run `python3 setup.py status --config setup.local.json`. If telegram is false, rerun `ssh -t ALIAS sudo /opt/homelab/onboarding.sh telegram`. Completion requires the full word YES after checking the returned bot username and your own numeric ID. Older versions required uppercase. A cancellation leaves any previous settings untouched. Only the success message asking you to send /health confirms the enrollment step finished.
+
+Open the bot directly, tap Start and send a new /power message from the enrolled account. Forwarded, group and old messages are ignored. A reply to /power checks the bridge. An ordinary question about the power flags checks the model and tools. If neither works, check `sudo systemctl is-active homelab-control` and inspect `sudo journalctl -u homelab-control -b -n 30` privately. Check for a conflicting webhook or another running poller before changing credentials. Never share raw logs, bot URLs or tokens.
+
+Jellyfin alerts start only after Telegram enrollment. Wait for the silent baseline before importing a new test clip. A local movie or TV episode needs a video stream, a stable file and two catalog polls. Check the alert receipt count without exposing message contents by running the following on the Pi.
+
+```sh
+sudo python3 - <<'PY'
+import sqlite3
+db = sqlite3.connect("file:/var/lib/homelab/control.sqlite?mode=ro", uri=True)
+print(db.execute("SELECT count(*), count(message_id) FROM jellyfin_alerts").fetchone())
+PY
+```
+
+The first count includes the baseline and previously seen items. The second counts accepted Telegram sends. If the table is missing, check enrollment and the catalog key first. Confirm the message in your own chat. Remove only the test clip and rescan. Keep the receipt history.
+
+To update just the enrollment prompt, privately back up /opt/homelab/setup.py on the Pi, verify it matches the prior checkout, install the reviewed homelab/setup.py as root with mode 0644 and check the deployed hash. The next wizard invocation uses it automatically. To roll back, restore that one file from the backup. No controller restart is needed for this prompt change.
