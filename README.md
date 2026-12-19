@@ -1,5 +1,7 @@
 # Raspberry Pi homelab
 
+[Replace a boot card and use removable USB media](docs/rebuild.md)
+
 Install Jellyfin, qBittorrent, Prowlarr, Radarr, Sonarr, Lidarr, Chaptarr, Tailscale and Hermes on a fresh Pi. The setup wizard runs on your computer. It uses SSH to perform setup on the Pi and requires no AI agent.
 
 ## Start here

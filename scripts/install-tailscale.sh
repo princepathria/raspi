@@ -18,9 +18,12 @@ if [[ "${ID:-}" != debian || "${VERSION_CODENAME:-}" != trixie ]]; then
 fi
 
 : "${TAILSCALE_HOSTNAME:?Set TAILSCALE_HOSTNAME in the ignored tailscale/site.env file}"
-: "${TAILSCALE_ADVERTISE_ROUTES?Set TAILSCALE_ADVERTISE_ROUTES (empty for node-only access)}
+: "${TAILSCALE_ADVERTISE_ROUTES?Set TAILSCALE_ADVERTISE_ROUTES (empty for node-only access)}"
 exit_node=${TAILSCALE_EXIT_NODE:-true}
-[[ $exit_node == true || $exit_node == false ]]"
+if [[ $exit_node != true && $exit_node != false ]]; then
+  echo 'TAILSCALE_EXIT_NODE must be true or false.' >&2
+  exit 1
+fi
 if [[ ! "$TAILSCALE_HOSTNAME" =~ ^[[:alnum:]][[:alnum:]-]*$ ]]; then
   printf 'Invalid TAILSCALE_HOSTNAME value.\n' >&2
   exit 1

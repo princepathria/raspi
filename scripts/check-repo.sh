@@ -52,3 +52,5 @@ done
   cd homelab
   python3 -B -m unittest discover -s tests
 )
+
+python3 -B -m unittest discover -s tests

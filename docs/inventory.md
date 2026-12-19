@@ -19,3 +19,13 @@ Earlier commits included a credential in the OpenClaw configuration and private
 Pi-hole runtime data. Those values were removed from the current configuration.
 Historical copies remain in Git. Rotate affected credentials and coordinate
 any history rewrite with the repository owner.
+
+2026-12-19 — Observed the old system running Trixie without a USB volume. Two firmware readings through 22 minutes on the replacement adapter showed no throttling flags. Full media load remains unverified. Replacement design uses system storage with optional read-only USB access in Jellyfin.
+
+2026-12-19 — Replacement card boot verified over SSH with 64-bit Trixie, 118.6 GiB ext4 root and no USB storage. Interactive sudo authentication is required for setup. Service installation and load testing remain pending.
+
+2026-12-19 — Fresh install reached all seven media services. Verified system-card media bind mount, active space guard, Tailscale running and protected endpoints refusing anonymous requests on LAN and tailnet listeners from the Pi. No voltage warnings during initial installation. Remote playback and optional USB use remain untested.
+
+2026-12-19 — Installer exited successfully. All eight container probes passed including Hermes. All seven LAN web pages responded from the Mac. Controller, media service and storage guard timer active. No voltage warnings at 49 minutes. Provider, Telegram and Jellyfin alert credentials deferred.
+
+2026-12-19 — Rebooted without USB and verified all eight service probes, the seven LAN web pages, system media mount, space guard and Tailscale routes. The Jellyfin controller key passed authenticated catalog reads after startup. Both movie and TV watchers started. Hermes reported provider login. Telegram message delivery and USB playback require separate tests.

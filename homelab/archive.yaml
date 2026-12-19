@@ -1,0 +1,8 @@
+services:
+  jellyfin:
+    volumes:
+      - type: bind
+        source: /srv/archive/data/library
+        target: /archive
+        read_only: true
+        bind: {create_host_path: false}

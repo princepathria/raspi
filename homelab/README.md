@@ -41,6 +41,8 @@ Docker images are pinned in images.lock. Review release notes and the output of 
 
 ## Private owner setup
 
+For wizard installs, follow [Jellyfin key provisioning and account sign-in](../docs/rebuild.md#jellyfin-scans-and-ready-alerts). The manual media prompts below are for legacy or changed credentials.
+
 Use a private interactive SSH terminal on the Pi. Never send tokens, device codes or passwords through chat. Each command below runs from /opt/homelab. Credentials remain outside the checkout. The Mac can be switched off after onboarding.
 
 1. Run `sudo ./onboarding.sh account` to select a Hermes provider and model. Configure a fallback only if wanted. Verify the selected model with a harmless request.
@@ -139,3 +141,20 @@ Back up control.py and any prior ready_alerts.py in a root-only directory. Insta
 Keep LAN sockets bound to the physical interface with BindToDevice and FreeBind. The interface dependency lets systemd wait for the device while FreeBind permits listening before DHCP finishes. Ordering a socket after network-online.target creates a boot cycle through sockets.target and basic.target.
 
 For existing installations, back up the generated socket units and publish_lan.py in a root-only directory. Remove only the network-online.target Wants and After lines from matching LAN sockets. Run `sudo systemctl daemon-reload`, start the previously enabled sockets, then run `sudo systemd-analyze verify default.target`. Verify each socket is enabled and listening. Check login pages and confirm anonymous APIs return 401 or 403 from another LAN device. For rollback restore the saved files, reload systemd and return the sockets to their previous active states. No application restart is required.
+
+## Optional USB archive
+
+The fresh desktop installer ships archive.sh and archive.yaml. Use only with system storage and a trusted, cleanly unmounted ext4 drive from the previous setup. Back up unique files independently. This session-only mount skips journal replay. Stop if the drive needs recovery. The USB library is read-only and available only to Jellyfin among the apps. Downloads and imports stay on the card. Each switch briefly interrupts streams.
+
+On the Pi connect the drive and run `lsblk -o NAME,TRAN,SIZE,FSTYPE,UUID,MOUNTPOINTS`. Compare the partition UUID with your private inventory. Leave it unmounted. Replace EXT4_UUID below.
+
+```sh
+cd /opt/homelab
+sudo ./archive.sh attach EXT4_UUID
+findmnt -M /srv/archive
+sudo ./stack exec -T jellyfin ls /archive
+```
+
+Check for ro in the mount options. In Jellyfin Dashboard → Libraries add separate USB Movies, USB TV, USB Music and USB Books libraries for existing /archive/movies, /archive/tv, /archive/music and /archive/books folders. Choose matching media types. Scan and test playback. Leave /library paths unchanged. On reconnect run attach again and rescan. After reboot or a base Compose redeploy repeat attach if needed. Offline entries may remain visible until rescanned.
+
+Stop playback and run `sudo /opt/homelab/archive.sh detach EXT4_UUID`. Confirm the archive is unmounted with lsblk before unplugging. Check card playback again. If attach failed after mounting, run detach as well. If busy, close users of the drive and retry. Never force removal. To retire the drive, remove only its library definitions in Jellyfin, preserving files, then detach.
