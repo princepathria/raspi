@@ -328,7 +328,7 @@ def allowed(msg, owner):
 COMMANDS = {
     "help": "Show commands and examples",
     "status": "Pi and service overview",
-    "disk": "Free system and media space",
+    "disk": "SD card space and USB archive status",
     "eject": "Safely unmount the USB archive",
     "mount": "Remount the connected USB archive read-only",
     "temp": "CPU temperature",
@@ -359,13 +359,66 @@ def register_commands(owner):
     )
 
 
+def usage_line(path):
+    usage = shutil.disk_usage(path)
+    return (f"{usage.used / 2**30:.1f} GiB used · {usage.free / 2**30:.1f} GiB free"
+            f" · {usage.total / 2**30:.1f} GiB total")
+
+
+def device_number(stat):
+    return f"{os.major(stat.st_dev)}:{os.minor(stat.st_dev)}"
+
+
+def archive_report():
+    from usb_eject import ROOTS, STATE, partition, verify_read_only
+
+    config = ETC / "archive.uuid"
+    if not config.is_file():
+        return "USB archive · Not configured"
+    uuid = config.read_text().strip()
+    require(uuid, "Missing archive UUID.")
+    disks = json.loads(run("lsblk", "-bJ", "-o", "NAME,TYPE,TRAN,UUID,MAJ:MIN,MOUNTPOINTS,SIZE",
+                           timeout=5))["blockdevices"]
+    if not any(p.get("uuid") == uuid for disk in disks for p in disk.get("children", [])):
+        require(not STATE.exists(), "Removal in progress.")
+        return "USB archive · Disconnected"
+    part = partition(disks, uuid)
+    if not part["mountpoints"]:
+        state = run("systemctl", "show", "homelab-archive.service", "-p", "ActiveState",
+                    "--value", timeout=5)
+        if STATE.exists() or state != "inactive":
+            return "USB archive · Connected, mount not ready"
+        return ("USB archive · Connected, ejected\n"
+                f"{part['size'] / 2**30:.1f} GiB partition · Send /mount to reconnect")
+    device = part["maj:min"]
+    require(set(part["mountpoints"]) == ROOTS and STATE.read_text().strip() == device,
+            "Incomplete archive mount.")
+    verify_read_only(device, 1, ROOTS)
+    # Pin the directory so a concurrent unplug cannot substitute the underlying SD folder.
+    fd = os.open("/srv/archive", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        require(device_number(os.fstat(fd)) == device, "USB device changed.")
+        return "USB archive · Connected, mounted read-only\n" + usage_line(fd)
+    finally:
+        os.close(fd)
+
+
 def disk_report():
-    lines = [f"System free: {shutil.disk_usage('/').free / 2**30:.1f} GiB"]
+    root = device_number(os.stat("/"))
+    name = Path("/sys/dev/block", root).resolve().name
+    lines = ["SD card" if name.startswith("mmcblk") else "System disk", usage_line("/")]
     try:
         check_mount()
-        lines.append(f"Media free: {shutil.disk_usage(DATA).free / 2**30:.1f} GiB")
+        if device_number(os.stat(DATA)) == root:
+            lines[0] += " · Primary media"
+        else:
+            lines.extend(["Primary media", usage_line(DATA)])
     except Exception:
-        lines.append("Media unavailable")
+        lines.append("Primary media unavailable")
+    try:
+        lines.append(archive_report())
+    except Exception:
+        lines.append("USB archive · Status unavailable")
     return "\n".join(lines)
 
 

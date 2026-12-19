@@ -33,3 +33,5 @@ any history rewrite with the repository owner.
 2026-12-19 — Verified optional USB archive on system storage. The USB library disappeared from catalog results after safe detach. A Linux disk driver detach and reattach triggered a fresh device event, automatic read-only mounts and reindexing without replacing the Jellyfin container. An authenticated video range request succeeded before and after. Other containers had no archive mounts. Physical unplug and cold boot with the drive attached were not tested.
 
 2026-12-19 — Verified the private Telegram command menu includes /eject. Simulated an owner message and confirmation with outgoing replies intercepted under the controller isolation settings. The live archive unmounted, repeated checks confirmed safe removal and the archive was remounted.
+
+2026-12-19 — Verified the Telegram /disk handler on the host with simulated private input and captured replies. It distinguished read-only USB storage, safe ejection and driver-level disconnection. Automatic reattachment restored usage reporting. The primary filesystem appeared once. Verified /status and the registered command description.
