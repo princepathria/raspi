@@ -1,4 +1,4 @@
-"""Eject only the enrolled single-partition USB archive from the owner chat."""
+"""Mount or eject only the enrolled single-partition USB archive from the owner chat."""
 import json
 from pathlib import Path
 import subprocess
@@ -33,23 +33,66 @@ def inspect(uuid):
     return partition(devices["blockdevices"], uuid)
 
 
-def verify_clear(device):
+def jellyfin_pid():
     pid = int(output("docker", "inspect", "-f", "{{.State.Pid}}", "homelab-jellyfin-1"))
     require(pid > 1, "Cannot verify Jellyfin mounts.")
-    for namespace in (1, pid):
+    return pid
+
+
+def verify_clear(device):
+    for namespace in (1, jellyfin_pid()):
         mounts = Path(f"/proc/{namespace}/mountinfo").read_text().splitlines()
         require(mounts and all(line.split()[2] != device for line in mounts),
                 "The USB archive is still mounted.")
 
 
+def enrolled():
+    check_mount()
+    require((ETC / "media.fsroot").read_text().strip() == "/var/lib/homelab/system-media",
+            "Requires SD primary storage.")
+    uuid = (ETC / "archive.uuid").read_text().strip()
+    require(uuid, "No USB archive enrolled.")
+    return uuid, inspect(uuid)
+
+
+def verify_read_only(device, namespace, expected):
+    rows = [line.split() for line in Path(f"/proc/{namespace}/mountinfo").read_text().splitlines()]
+    visible = [row for row in rows if row[2] == device or row[4] in expected]
+    require(len(visible) == len(expected) and {row[4] for row in visible} == expected
+            and all(row[2] == device and "ro" in row[5].split(",") for row in visible),
+            "Cannot verify read-only USB access. Check the archive mounts.")
+
+
+def mount():
+    try:
+        uuid, part = enrolled()
+        device = part["maj:min"]
+        already = bool(part["mountpoints"])
+        if not already:
+            require(not STATE.exists(), "Previous removal incomplete. Retry /eject first.")
+            # The host service validates the UUID, mounts read-only and requests a scan.
+            output("/opt/homelab/archive.sh", "attach", timeout=90)
+        after = inspect(uuid)
+        require(after["maj:min"] == device and set(after["mountpoints"]) == ROOTS
+                and STATE.read_text().strip() == device, "Incomplete USB mount. Check the archive service.")
+        verify_read_only(device, 1, ROOTS)
+        verify_read_only(device, jellyfin_pid(),
+                         {"/archive/" + Path(path).name for path in ROOTS if path != "/srv/archive"})
+        check_mount()
+        if already:
+            return "USB archive is already mounted read-only in Jellyfin."
+        return "USB archive mounted read-only. Jellyfin scan requested. SD storage remains primary."
+    except Refuse as exc:
+        return str(exc)
+    except subprocess.TimeoutExpired:
+        return "Mount still pending. Wait a minute and retry /mount to check."
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        return "Could not verify the USB mount. Check the drive and Jellyfin, then retry /mount."
+
+
 def eject():
     try:
-        check_mount()
-        require((ETC / "media.fsroot").read_text().strip() == "/var/lib/homelab/system-media",
-                "Requires SD primary storage.")
-        uuid = (ETC / "archive.uuid").read_text().strip()
-        require(uuid, "No USB archive enrolled.")
-        part = inspect(uuid)
+        uuid, part = enrolled()
         device = part["maj:min"]
         if part["mountpoints"] or STATE.exists():
             require(STATE.read_text().strip() == device, "Archive device changed.")

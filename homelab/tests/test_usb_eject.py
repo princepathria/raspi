@@ -64,3 +64,49 @@ class UsbEjectTests(unittest.TestCase):
         self.verify_clear.assert_called_with("8:1")
         self.verify_clear.side_effect = Refuse("Mount remains")
         self.assertIn("Do not unplug", usb.eject())
+
+    @patch.object(usb, "jellyfin_pid", return_value=123)
+    @patch.object(usb, "verify_read_only")
+    def test_mount_then_repeat(self, verify, pid):
+        self.part["mountpoints"] = []
+        self.state.unlink()
+
+        def attach(*args, **kwargs):
+            self.assertEqual(args, ("/opt/homelab/archive.sh", "attach"))
+            self.part["mountpoints"] = list(usb.ROOTS)
+            self.state.write_text("8:1")
+
+        self.output.side_effect = attach
+        self.assertIn("scan requested", usb.mount())
+        self.assertIn("already mounted", usb.mount())
+        self.output.assert_called_once()
+        self.assertEqual(verify.call_count, 4)
+        verify.assert_called_with("8:1", 123, {"/archive/movies", "/archive/music",
+                                               "/archive/books", "/archive/tv"})
+
+    def test_partial_or_stale_mount(self):
+        self.assertIn("Incomplete", usb.mount())
+        self.part["mountpoints"] = []
+        self.assertIn("/eject", usb.mount())
+        self.output.assert_not_called()
+
+    def test_unavailable_drive(self):
+        self.inspect.side_effect = Refuse("Cannot identify one connected USB archive.")
+        self.assertIn("Cannot identify", usb.mount())
+        self.output.assert_not_called()
+
+    def test_mount_failure(self):
+        self.part["mountpoints"] = []
+        self.state.unlink()
+        self.output.side_effect = usb.subprocess.CalledProcessError(1, "attach")
+        self.assertIn("Could not verify", usb.mount())
+
+    @patch.object(Path, "read_text")
+    def test_require_correct_device_and_ro(self, read):
+        for dev, option in (("8:1", "rw"), ("8:2", "ro"), ("8:1", "ro")):
+            read.return_value = f"12 3 {dev} / /archive/tv {option},noexec - ext4 /dev/test ro"
+            if (dev, option) == ("8:1", "ro"):
+                usb.verify_read_only("8:1", 1, {"/archive/tv"})
+            else:
+                with self.assertRaises(Refuse):
+                    usb.verify_read_only("8:1", 1, {"/archive/tv"})

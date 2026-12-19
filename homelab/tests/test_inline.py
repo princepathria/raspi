@@ -48,6 +48,21 @@ class InlineTests(unittest.TestCase):
                 self.tap(key)
             eject.assert_called_once_with()
 
+    def test_mount_only_direct_private_owner_without_arguments(self):
+        (self.root / "archive.uuid").write_text("trusted")
+        msg = {"chat": {"type": "private", "id": 42}, "from": {"id": 42}, "text": "/mount"}
+        with patch.object(control, "ETC", self.root), patch.object(control, "send") as send, \
+                patch("usb_eject.mount", return_value="mounted") as mount:
+            control.handle(msg, "7")
+            control.handle(dict(msg, forward_origin={"type": "user"}), "42")
+            control.handle(dict(msg, chat={"type": "group", "id": 42}), "42")
+            control.handle(dict(msg, text="/mount /dev/sda"), "42")
+            send.assert_called_once_with("Usage: /mount")
+            mount.assert_not_called()
+            control.handle(msg, "42")
+            mount.assert_called_once_with()
+            send.assert_called_with("mounted")
+
     def test_tv_flow(self):
         with patch.object(control, "dispatch") as call:
             call.side_effect = [

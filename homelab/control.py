@@ -330,6 +330,7 @@ COMMANDS = {
     "status": "Pi and service overview",
     "disk": "Free system and media space",
     "eject": "Safely unmount the USB archive",
+    "mount": "Remount the connected USB archive read-only",
     "temp": "CPU temperature",
     "power": "Undervoltage and throttling now and since boot",
     "uptime": "Time since boot",
@@ -616,9 +617,12 @@ def shortcut(cmd, arg, owner=None):
         return f"Usage: /{cmd}"
     if cmd == "queue":
         return results(worker("telegram_queue", {}) if owner else dispatch(cmd, {}))
-    if cmd == "eject":
+    if cmd in ("mount", "eject"):
         if not owner or not (ETC / "archive.uuid").is_file():
             return "No USB archive configured."
+        if cmd == "mount":
+            from usb_eject import mount
+            return mount()
         with closing(db(STATE)) as con:
             confirm = button(con, owner, "Eject USB", "usb_eject", ttl=60)
         return panel(owner, "Stop playback first. Tap within 60 seconds and wait for the safe "
