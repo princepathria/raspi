@@ -144,17 +144,59 @@ For existing installations, back up the generated socket units and publish_lan.p
 
 ## Optional USB archive
 
-The fresh desktop installer ships archive.sh and archive.yaml. Use only with system storage and a trusted, cleanly unmounted ext4 drive from the previous setup. Back up unique files independently. This session-only mount skips journal replay. Stop if the drive needs recovery. The USB library is read-only and available only to Jellyfin among the apps. Downloads and imports stay on the card. Each switch briefly interrupts streams.
+Keep the desktop wizard on **system** storage. The card holds downloads, imports, primary libraries and app state. This optional feature adds USB Movies, USB TV, USB Music and USB Books. Only Jellyfin gets these folders. No files are copied. The USB drive can be absent when the Pi boots.
 
-On the Pi connect the drive and run `lsblk -o NAME,TRAN,SIZE,FSTYPE,UUID,MOUNTPOINTS`. Compare the partition UUID with your private inventory. Leave it unmounted. Replace EXT4_UUID below.
+### Prepare and back up
+
+Use a trusted, cleanly unmounted ext4 USB partition with real directories at data/library/{movies,tv,music,books} readable by UID 11001. Keep an independent backup of unique media. The Pi needs shared mount propagation under /srv, the installed media service and [working Jellyfin controller credentials](../docs/rebuild.md#jellyfin-scans-and-ready-alerts). Stop playback and allow a brief Jellyfin interruption during first setup. Leave the archive disconnected during initial OS setup.
+
+The current installer ships all four files. To update a previous manual archive setup, first detach with its original command while still on the old release. From the Mac checkout, replace ALIAS with the SSH alias and stage the files in a new directory.
+
+```sh
+ssh ALIAS 'mkdir -m 700 ~/usb-update'
+scp homelab/{stack,archive.sh,archive.py,archive.yaml} ALIAS:usb-update/
+```
+
+On the Pi, back up before activating the feature. Save the printed backup path privately. Do not continue on any error. Skip the two install commands for a current fresh install. If the backup fails, restart Jellyfin with the original stack and investigate first.
 
 ```sh
 cd /opt/homelab
-sudo ./archive.sh attach EXT4_UUID
-findmnt -M /srv/archive
-sudo ./stack exec -T jellyfin ls /archive
+backup=$(sudo mktemp -d /var/backups/homelab-usb.XXXXXXXX)
+echo "$backup"
+sudo cp -p stack archive.sh archive.yaml compose.yaml "$backup/"
+sudo ./stack stop jellyfin
+sudo tar -C /var/lib/homelab -czf "$backup/jellyfin.tgz" jellyfin
+sudo tar -tzf "$backup/jellyfin.tgz" >/dev/null
+sudo install -m 755 ~/usb-update/stack ~/usb-update/archive.sh .
+sudo install -m 644 ~/usb-update/archive.py ~/usb-update/archive.yaml .
+sudo ./stack up -d --no-deps --pull never jellyfin
 ```
 
-Check for ro in the mount options. In Jellyfin Dashboard → Libraries add separate USB Movies, USB TV, USB Music and USB Books libraries for existing /archive/movies, /archive/tv, /archive/music and /archive/books folders. Choose matching media types. Scan and test playback. Leave /library paths unchanged. On reconnect run attach again and rescan. After reboot or a base Compose redeploy repeat attach if needed. Offline entries may remain visible until rescanned.
+### Enroll once
 
-Stop playback and run `sudo /opt/homelab/archive.sh detach EXT4_UUID`. Confirm the archive is unmounted with lsblk before unplugging. Check card playback again. If attach failed after mounting, run detach as well. If busy, close users of the drive and retry. Never force removal. To retire the drive, remove only its library definitions in Jellyfin, preserving files, then detach.
+Connect the drive. Use `lsblk -o NAME,TRAN,SIZE,FSTYPE,UUID,MOUNTPOINTS` to match its partition UUID against your private inventory. Never use the boot card UUID. Stop if mounted elsewhere, dirty or unexpected. Do not format. Wait until Jellyfin finishes starting and replace EXT4_UUID below.
+
+```sh
+cd /opt/homelab
+sudo python3 -B jellyfin_key.py
+sudo ./archive.sh install EXT4_UUID
+sudo ./stack config --quiet
+sudo udevadm verify /etc/udev/rules.d/99-homelab-archive.rules
+sudo systemd-analyze verify /etc/systemd/system/homelab-archive.service
+systemctl is-active homelab-archive homelab-media
+findmnt -M /srv/media
+findmnt -M /srv/archive
+sudo ./stack exec -T jellyfin grep /archive /proc/self/mountinfo
+```
+
+The installer saves the UUID in /etc/homelab/archive.uuid. Use ./stack for subsequent Compose operations so archive.yaml stays applied. It exposes /srv/homelab-archive as /archive with read-only rslave propagation. Four empty directories remain on the card when detached. The matching udev add event requests homelab-archive.service, bound to the partition device and ordered after the main media service. It mounts /srv/archive with ro,noload,nodev,nosuid,noexec, binds only the library subdirectories into the view and triggers a scan. No journal replay or fstab change is required. A missing or unclean drive should be checked separately. The service cleans up on device loss and requests another scan. The controller's ready alerts still target the primary movie and TV directories.
+
+### Everyday use and verification
+
+Plug the enrolled drive in and allow time for scanning. Check for ro on the host archive and each /archive child in Jellyfin. Confirm that /srv/media still points at the system-media folder on the card. Open USB Movies and test playback. Check viewer library permissions if only the administrator can see it. Other containers should have no archive mounts.
+
+Stop playback, then run `sudo /opt/homelab/archive.sh detach` on the Pi. Wait for “Archive unmounted” and confirm lsblk has no mountpoints for the partition before unplugging it. Close any busy files and retry if needed. The USB libraries may remain visible with empty contents after scanning. Check the primary libraries still work. Plug the drive back in to test automatic detection. Use `sudo /opt/homelab/archive.sh attach` only to remount a drive left plugged in after manual detach. Check `journalctl -u homelab-archive -b` privately if a mount or scan fails. Wait for Jellyfin startup before retrying. If the mount is healthy but the catalog looks stale, use Dashboard → Libraries → Scan All Libraries.
+
+### Roll back
+
+Stop playback, detach and unplug. In the Jellyfin dashboard remove only the four USB library definitions, preserving files. As root move the generated udev rule, systemd unit and /etc/homelab/archive.uuid into your private backup directory, then run `udevadm control --reload-rules` and `systemctl daemon-reload`. Restore the previous stack, archive.sh and archive.yaml if reverting the software. Run `sudo /opt/homelab/stack up -d --no-deps --pull never jellyfin` and verify /library and primary playback. If the database itself needs recovery, stop Jellyfin, preserve the current state separately and restore the verified jellyfin.tgz under /var/lib/homelab with numeric ownership. This rolls back all later Jellyfin changes. Restart only Jellyfin. Never overwrite the USB contents or change /srv/media during rollback.

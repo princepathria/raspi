@@ -29,3 +29,5 @@ any history rewrite with the repository owner.
 2026-12-19 — Installer exited successfully. All eight container probes passed including Hermes. All seven LAN web pages responded from the Mac. Controller, media service and storage guard timer active. No voltage warnings at 49 minutes. Provider, Telegram and Jellyfin alert credentials deferred.
 
 2026-12-19 — Rebooted without USB and verified all eight service probes, the seven LAN web pages, system media mount, space guard and Tailscale routes. The Jellyfin controller key passed authenticated catalog reads after startup. Both movie and TV watchers started. Hermes reported provider login. Telegram message delivery and USB playback require separate tests.
+
+2026-12-19 — Verified optional USB archive on system storage. The USB library disappeared from catalog results after safe detach. A Linux disk driver detach and reattach triggered a fresh device event, automatic read-only mounts and reindexing without replacing the Jellyfin container. An authenticated video range request succeeded before and after. Other containers had no archive mounts. Physical unplug and cold boot with the drive attached were not tested.

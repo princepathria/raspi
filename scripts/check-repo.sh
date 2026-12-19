@@ -39,6 +39,8 @@ elif command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1
     printf 'Checking Compose: %s\n' "$file"
     (cd "$dir" && docker compose --env-file "$validation_env" -f "$(basename "$file")" config --quiet)
   done
+  printf 'Checking Compose with optional USB archive\n'
+  (cd homelab && docker compose --env-file images.lock -f compose.yaml -f archive.yaml config --quiet)
 else
   printf 'SKIP: docker compose config validation (Docker Compose not installed)\n'
 fi

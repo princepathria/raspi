@@ -38,7 +38,8 @@ Run `python3 setup.py credentials --host PI --user USER` to read the generated a
 
 - Run `python3 setup.py status --host PI --user USER` for host-side service probes and URLs. For machine-readable output use `status --json` after trusting the SSH key and configuring a noninteractive sudo path. From another device, open the chosen URLs, verify that the apps require authentication, and import permitted test media. [Verification and maintenance guide](docs/maintenance.md)
 - If setup pauses, rerun the same command with the same selections. Use the Pi account and key used for the original install. For an existing deployment or a failed login after changing an app password, use the service runbook to review and back up state. [Media and Hermes runbook](homelab/README.md)
-- If a USB drive disappears, reconnect the original drive before resuming. Use a separate media disk for regular large downloads. The wizard checks system capacity. In system-disk mode, it periodically pauses qBittorrent when free space drops below 4 GiB. Free space before resuming downloads. [Storage and restore procedures](homelab/README.md)
+- For removable media alongside system storage, [enroll a trusted USB archive once](homelab/README.md#optional-usb-archive). It reconnects read-only in Jellyfin. Downloads and imports stay on the card.
+- If a primary USB drive disappears, reconnect the original drive before resuming. Use a separate media disk for regular large downloads. The wizard checks system capacity. In system-disk mode, it periodically pauses qBittorrent when free space drops below 4 GiB. Free space before resuming downloads. [Storage and restore procedures](homelab/README.md)
 - For an account deferred during setup, rerun the wizard with the original selections and accept the relevant prompts. For Tailscale route approvals and recovery, use the Tailscale runbook. [Tailscale runbook](tailscale/README.md)
 
 ## Repeatable setup and development

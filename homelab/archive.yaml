@@ -2,7 +2,9 @@ services:
   jellyfin:
     volumes:
       - type: bind
-        source: /srv/archive/data/library
+        source: /srv/homelab-archive
         target: /archive
         read_only: true
-        bind: {create_host_path: false}
+        bind:
+          create_host_path: false
+          propagation: rslave
