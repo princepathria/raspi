@@ -60,3 +60,16 @@ class StorageProvisionTests(unittest.TestCase):
                 disk.return_value.free = provision.SYSTEM_RESERVE * 3
                 provision.space_guard()
                 client.assert_not_called()
+
+    def test_tailnet_waits_for_device_outside_early_boot(self):
+        unit = provision.tailnet_socket("100.64.0.1", 8096)
+        self.assertIn("DefaultDependencies=no", unit)
+        self.assertIn("WantedBy=sys-subsystem-net-devices-tailscale0.device", unit)
+        self.assertIn("BindToDevice=tailscale0", unit)
+        self.assertNotIn("sockets.target", unit)
+        self.assertNotIn("network-online.target", unit)
+
+    def test_guard_drops_numeric_ids_before_python(self):
+        unit = provision.guard_service()
+        self.assertNotIn("User=", unit)
+        self.assertIn("setpriv --reuid=11001 --regid=11001 --clear-groups /usr/bin/python3", unit)

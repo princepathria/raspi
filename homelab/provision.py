@@ -313,6 +313,17 @@ def addresses(profile):
     return found
 
 
+def tailnet_socket(addr, port):
+    # Start on interface appearance, including after daemon restarts. A normal
+    # socket runs before sockets.target, which tailscaled itself needs.
+    return (
+        "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\n"
+        "Conflicts=shutdown.target\nBefore=shutdown.target\n"
+        f"[Socket]\nListenStream={addr}:{port}\nBindToDevice=tailscale0\n"
+        "FreeBind=yes\n[Install]\nWantedBy=sys-subsystem-net-devices-tailscale0.device\n"
+    )
+
+
 def publish(profile, apps, state):
     hosts = addresses(profile)
     prior = state.get("listeners", [])
@@ -326,12 +337,10 @@ def publish(profile, apps, state):
                 f"[Service]\nExecStart={PROXY} --exit-idle-time=5min 127.0.0.1:{port}\n"
                 "DynamicUser=yes\nNoNewPrivileges=yes\n"
             )
-            socket = lan_socket(app, addr, interface) if network == "lan" else (
-                "[Unit]\nAfter=network-online.target\nWants=network-online.target\n"
-                "After=tailscaled.service\nWants=tailscaled.service\n"
-                + f"[Socket]\nListenStream={addr}:{port}\nBindToDevice={interface}\n"
-                + "FreeBind=yes\n[Install]\nWantedBy=sockets.target\n"
-            )
+            socket = lan_socket(app, addr, interface) if network == "lan" else tailnet_socket(addr, port)
+            if network == "tailnet":
+                # Remove the old early-boot link when upgrading existing installs.
+                (unit_dir / "sockets.target.wants" / f"{name}.socket").unlink(missing_ok=True)
             for suffix, definition in (("service", service), ("socket", socket)):
                 path = unit_dir / f"{name}.{suffix}"
                 if path.exists() and path.read_text() != definition and name + ".socket" in prior:
@@ -415,16 +424,29 @@ def space_guard():
         print("Paused qBittorrent at the system media free-space threshold.", flush=True)
 
 
+def guard_service():
+    # Numeric container IDs have no host passwd entry. Drop privileges before Python.
+    return (
+        "[Unit]\nDescription=Protect the system disk from torrent growth\n"
+        "After=homelab-media.service\nConditionPathIsMountPoint=/srv/media\n"
+        "[Service]\nType=oneshot\nUMask=0077\nNoNewPrivileges=yes\n"
+        "ExecStart=/usr/bin/setpriv --reuid=11001 --regid=11001 --clear-groups "
+        "/usr/bin/python3 -B /opt/homelab/provision.py space-guard\n"
+    )
+
+
 def install_space_guard():
+    check_mount()
+    for directory in (INSTALL, MEDIA):
+        # umask 077 leaves these root-only on fresh installations.
+        require(not directory.is_symlink() and directory.stat().st_uid == 0,
+                "Expected root-owned installer and media directories.")
+        if directory.stat().st_mode & 0o777 in (0o700, 0o710):
+            os.chown(directory, 0, 11001)
+            directory.chmod(0o750 if directory == INSTALL else 0o710)
     units = Path("/etc/systemd/system")
     definitions = {
-        "service": (
-            "[Unit]\nDescription=Protect the system disk from torrent growth\n"
-            "After=homelab-media.service\n"
-            "ConditionPathIsMountPoint=/srv/media\n"
-            "[Service]\nType=oneshot\nUMask=0077\nUser=11001\nGroup=11001\n"
-            "ExecStart=/usr/bin/python3 /opt/homelab/provision.py space-guard\n"
-        ),
+        "service": guard_service(),
         "timer": (
             "[Unit]\nDescription=Check system media free space\n"
             "[Timer]\nOnBootSec=30s\nOnUnitActiveSec=20s\nAccuracySec=5s\n"

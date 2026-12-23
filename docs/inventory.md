@@ -35,3 +35,7 @@ any history rewrite with the repository owner.
 2026-12-19 — Verified the private Telegram command menu includes /eject. Simulated an owner message and confirmation with outgoing replies intercepted under the controller isolation settings. The live archive unmounted, repeated checks confirmed safe removal and the archive was remounted.
 
 2026-12-19 — Verified the Telegram /disk handler on the host with simulated private input and captured replies. It distinguished read-only USB storage, safe ejection and driver-level disconnection. Automatic reattachment restored usage reporting. The primary filesystem appeared once. Verified /status and the registered command description.
+
+2026-12-22 — Repaired an early boot ordering cycle by moving tailnet listeners to device activation. Verified online status, seven local tailnet HTTP responses and multiple successful timer runs after correcting numeric guard credentials and directory permissions. No failed units remained. Cold boot and external routing were not tested after repair.
+
+2026-12-22 — Reboot verification with USB attached completed in 133 seconds. All eight application probes passed, both listener sets returned HTTP 200 on service probes from the host, USB mounted read-only, and consecutive scheduled storage checks passed. No failed units. Exit node online and forwarding enabled. IPv4 internet worked, but Wi-Fi lacked global IPv6 and an IPv6 default route. External client routing remains untested.
