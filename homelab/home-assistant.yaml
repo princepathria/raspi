@@ -1,0 +1,11 @@
+services:
+  home-assistant:
+    # Home Assistant 2026.12.2, linux/arm64 manifest.
+    image: ghcr.io/home-assistant/home-assistant@sha256:4003b64579a9a0a585f141ae49a4213d92fa808af47813c8ea7f40bffeba824f
+    platform: linux/arm64
+    network_mode: host
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /var/lib/home-assistant:/config

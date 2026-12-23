@@ -16,6 +16,13 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(setup.services(config), ["jellyfin", "qbittorrent", "prowlarr", "radarr"])
         self.assertEqual(config["access"], ["lan"])
 
+    def test_home_assistant_is_optional_and_requires_lan_access(self):
+        self.assertNotIn("home-assistant", setup.services(setup.normalize({})))
+        config = setup.normalize(dict(media=[], hermes=False, home_assistant=True))
+        self.assertEqual(setup.services(config), ["tailscale", "home-assistant"])
+        with self.assertRaisesRegex(ValueError, "requires LAN"):
+            setup.normalize(dict(home_assistant=True, access=["tailnet"]))
+
     def test_invalid_settings(self):
         for value in (
             {"media": ["photos"]}, {"hermes": "yes"}, {"timezone": "../../etc"},
@@ -67,6 +74,7 @@ class LauncherTests(unittest.TestCase):
         setup.bundle(setup.normalize({"host": "my-private-pi", "user": "operator"}), archive)
         with tarfile.open(fileobj=archive) as tar:
             self.assertIn("provision.py", tar.getnames())
+            self.assertIn("home-assistant.yaml", tar.getnames())
             self.assertNotIn("setup.local.json", tar.getnames())
             profile = json.load(tar.extractfile("profile.json"))
             self.assertNotIn("host", profile)

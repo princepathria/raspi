@@ -218,3 +218,5 @@ Stop playback, detach and unplug. In the Jellyfin dashboard remove only the four
 Before changing units, save the guard service, tailnet sockets, enablement links and directory ownership and modes in a private backup. Verify the system media UUID and bind root. The guard uses setpriv to run as numeric 11001 without requiring a host login. Group 11001 needs mode 0750 on the root-owned installer directory for Python module discovery and 0710 on the system media directory for traversal. Verify a manual start and a subsequent timer invocation with systemctl show homelab-space-guard.service -p Result -p ExecMainStatus -p ExecMainStartTimestamp.
 
 Tailnet sockets belong to the tailscale0 device unit. Remove obsolete sockets.target enablement links when migrating. Verify tailscaled, the expected address, listeners and routes. For rollback disable the new sockets, restore saved units and directory metadata, reload systemd and restore prior enablement and daemon state. Reverting to early socket ordering may reproduce the boot cycle.
+
+To add Home Assistant without reinstalling existing services, use the [Home Assistant runbook](../home-assistant/README.md).

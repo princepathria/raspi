@@ -4,6 +4,7 @@
   "media": ["movies", "tv", "music", "books"],
   "tailscale": true,
   "hermes": true,
+  "home_assistant": false,
   "storage": "system",
   "access": ["lan", "tailnet"],
   "timezone": "Etc/UTC",

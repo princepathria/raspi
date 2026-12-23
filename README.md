@@ -18,6 +18,8 @@ Install Jellyfin, qBittorrent, Prowlarr, Radarr, Sonarr, Lidarr, Chaptarr, Tails
 4. **Review and apply.** Enter the hostname or LAN IP and username set in Imager. Check OpenSSH's first-use fingerprint prompt while on the trusted LAN. Verify it independently if you have a console. An unexpected key change stops setup. Use `--identity PATH` for a key outside the standard OpenSSH paths. Confirm the selected services, storage, and network access. If prompted for sudo, use the Pi account password. The wizard prompts separately before formatting an eligible USB partition.
 5. **Sign in where needed.** Open any Tailscale or Hermes device authorization link printed in the terminal on your computer. Approve routes and exit-node access in Tailscale only if selected. Telegram and Send to Kindle are optional. A media-only install uses the same wizard.
 
+The wizard also offers [Home Assistant in Docker](home-assistant/README.md), with an upgrade path for an existing Pi and instructions for pairing the bridge with Apple Home.
+
 ## Open the apps
 
 The wizard prints URLs for the enabled LAN and Tailscale listeners. The LAN URLs use HTTP. Use them only on a trusted LAN, reserve the Pi's LAN address in your router, and keep router port forwarding disabled. Tailnet traffic is encrypted between Tailscale clients. The Hermes gateway stays private.

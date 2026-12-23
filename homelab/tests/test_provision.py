@@ -73,3 +73,48 @@ class StorageProvisionTests(unittest.TestCase):
         unit = provision.guard_service()
         self.assertNotIn("User=", unit)
         self.assertIn("setpriv --reuid=11001 --regid=11001 --clear-groups /usr/bin/python3", unit)
+
+
+class HomeAssistantProvisionTests(unittest.TestCase):
+    def test_install_and_repeat_preserve_configuration_and_use_separate_project(self):
+        hosts = [("lan", "192.168.1.2", "eth0"), ("tailnet", "100.64.0.2", "tailscale0")]
+        profile = {"access": ["lan", "tailnet"]}
+        state = {"urls": {"jellyfin": ["http://example.test:8096"]}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch.object(provision, "HA_CONFIG", root / "config"),
+                patch.object(provision, "INSTALL", root / "install"),
+                patch.object(provision.shutil, "disk_usage") as disk,
+                patch.object(provision, "addresses", return_value=hosts),
+                patch.object(provision, "output", return_value=""),
+                patch.object(provision, "home_assistant_ready", return_value=True),
+                patch.object(provision, "publish") as publish,
+                patch.object(provision, "store"),
+                patch.object(provision, "run") as run,
+                patch.object(os, "fchown"),
+            ):
+                disk.return_value.free = 20 * 1024**3
+                provision.install_home_assistant(profile, state)
+                config = root / "config" / "configuration.yaml"
+                self.assertIn("server_host: 127.0.0.1", config.read_text())
+                self.assertIn("      - demo.demo", config.read_text())
+                config.write_text("# Owner settings\n")
+                provision.install_home_assistant(profile, state)
+                self.assertEqual(config.read_text(), "# Owner settings\n")
+                self.assertTrue(state["home_assistant"])
+                publish.assert_called_with(profile, ["home-assistant"], state,
+                                           {"home-assistant": 8123}, append=True)
+                for call in run.call_args_list:
+                    self.assertEqual(call.args[:4],
+                                     ("docker", "compose", "-p", "homelab-home-assistant"))
+
+    def test_existing_service_listener_metadata_is_preserved(self):
+        state = {"urls": {"jellyfin": ["http://example.test:8096"]},
+                 "listeners": ["homelab-access-lan-8096.socket"]}
+        with patch.object(provision, "addresses", return_value=[]), patch.object(
+            provision, "run"
+        ), patch.object(provision, "store"):
+            provision.publish({}, ["home-assistant"], state, {"home-assistant": 8123}, append=True)
+        self.assertEqual(state["urls"]["jellyfin"], ["http://example.test:8096"])
+        self.assertEqual(state["listeners"], ["homelab-access-lan-8096.socket"])

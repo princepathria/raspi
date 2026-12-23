@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from urllib.error import HTTPError
+from urllib.request import urlopen
 from uuid import uuid4
 
 from common import BASE, ETC, PORTS, SYSTEM_RESERVE, check_mount, http, require, safe_error
@@ -32,6 +33,9 @@ LOGINS = ETC / "app-logins.json"
 MEDIA = Path("/srv/media")
 APPS = {folder: (app, version) for app, version, _, folder in KINDS.values()}
 SOURCE = Path(__file__).resolve().parent
+HA_PORT = 8123
+HA_CONFIG = Path("/var/lib/home-assistant")
+HA_COMPOSE = "home-assistant.yaml"
 PROXY = "/usr/lib/systemd/systemd-socket-proxyd"
 
 
@@ -63,16 +67,20 @@ def preflight():
             "Existing homelab detected. Use the maintenance runbook to back up and review it before migration.")
 
 
+def deploy_source(path):
+    target = INSTALL / path.name
+    with path.open("rb") as source:
+        with tempfile.NamedTemporaryFile(dir=INSTALL, delete=False) as temporary:
+            shutil.copyfileobj(source, temporary)
+            os.fchmod(temporary.fileno(), 0o755 if path.suffix == ".sh" or path.name == "stack" else 0o644)
+        os.replace(temporary.name, target)
+
+
 def deploy_sources():
     INSTALL.mkdir(mode=0o755, exist_ok=True)
     for path in SOURCE.iterdir():
         if path.is_file() and path.name != "profile.json":
-            target = INSTALL / path.name
-            with open(path, "rb") as source:
-                with tempfile.NamedTemporaryFile(dir=INSTALL, delete=False) as temporary:
-                    shutil.copyfileobj(source, temporary)
-                    os.fchmod(temporary.fileno(), 0o755 if path.suffix == ".sh" or path.name == "stack" else 0o644)
-            os.replace(temporary.name, target)
+            deploy_source(path)
     bridge = INSTALL / "bridge"
     (bridge / "socket").mkdir(mode=0o755, parents=True, exist_ok=True)
     bridge.chmod(0o755)
@@ -324,20 +332,20 @@ def tailnet_socket(addr, port):
     )
 
 
-def publish(profile, apps, state):
+def publish(profile, apps, state, ports=PORTS, append=False):
     hosts = addresses(profile)
     prior = state.get("listeners", [])
     names = []
     for network, addr, interface in hosts:
         for app in apps:
-            port = PORTS[app]
+            port = ports[app]
             name = f"homelab-access-{network}-{port}"
             unit_dir = Path("/etc/systemd/system")
             service = (
                 f"[Service]\nExecStart={PROXY} --exit-idle-time=5min 127.0.0.1:{port}\n"
                 "DynamicUser=yes\nNoNewPrivileges=yes\n"
             )
-            socket = lan_socket(app, addr, interface) if network == "lan" else tailnet_socket(addr, port)
+            socket = lan_socket(app, addr, interface, port) if network == "lan" else tailnet_socket(addr, port)
             if network == "tailnet":
                 # Remove the old early-boot link when upgrading existing installs.
                 (unit_dir / "sockets.target.wants" / f"{name}.socket").unlink(missing_ok=True)
@@ -352,16 +360,96 @@ def publish(profile, apps, state):
     run("systemctl", "daemon-reload")
     if names:
         run("systemctl", "enable", "--now", *names)
-    state["listeners"] = names
-    state["urls"] = {app: [f"http://{addr}:{PORTS[app]}" for _, addr, _ in hosts] for app in apps}
+    urls = {app: [f"http://{addr}:{ports[app]}" for _, addr, _ in hosts] for app in apps}
+    state["listeners"] = sorted(set(prior + names)) if append else names
+    state["urls"] = {**state.get("urls", {}), **urls} if append else urls
     store(STATE, state)
+
+
+def home_assistant_ready():
+    try:
+        with urlopen(f"http://127.0.0.1:{HA_PORT}/", timeout=3) as response:
+            return response.status == 200
+    except OSError:
+        return False
+
+
+def install_home_assistant(profile, state):
+    # Keep Home Assistant in a separate Compose project to scope all Docker operations.
+    hosts = addresses(profile)
+    lan = next((addr for network, addr, _ in hosts if network == "lan"), None)
+    require(lan, "Home Assistant requires LAN access for HomeKit Bridge.")
+    require(shutil.disk_usage(HA_CONFIG.parent).free >= SYSTEM_RESERVE + 4 * 1024**3,
+            "Home Assistant needs 4 GiB of free space above the system reserve.")
+    compose_file = INSTALL / HA_COMPOSE
+    compose = ("docker", "compose", "-p", "homelab-home-assistant", "-f", str(compose_file))
+    if not state.get("home_assistant"):
+        ports = output("ss", "-H", "-ltn", "( sport = :8123 or sport = :21063 )")
+        owned = compose_file.exists() and output(*compose, "ps", "-q", "home-assistant")
+        require(not ports or owned, "Home Assistant or HomeKit Bridge port already in use.")
+    INSTALL.mkdir(mode=0o755, exist_ok=True)
+    HA_CONFIG.mkdir(mode=0o700, exist_ok=True)
+    configuration = HA_CONFIG / "configuration.yaml"
+    if not configuration.exists():
+        save(configuration, f"""default_config:
+http:
+  server_host: 127.0.0.1
+homekit:
+  name: Home Assistant Bridge
+  ip_address: {lan}
+  advertise_ip: {lan}
+  filter:
+    include_entities:
+      - demo.demo
+""")
+    save(compose_file, (SOURCE / HA_COMPOSE).read_text())
+    run(*compose, "config", "--quiet")
+    run(*compose, "up", "-d")
+    for _ in range(90):
+        if home_assistant_ready():
+            break
+        time.sleep(2)
+    else:
+        raise ValueError("Home Assistant did not answer on loopback. See the recovery runbook.")
+    publish(profile, ["home-assistant"], state, {"home-assistant": HA_PORT}, append=True)
+    state["home_assistant"] = True
+    store(STATE, state)
+
+
+def add_home_assistant():
+    preflight()
+    require(PROFILE.is_file(), "No saved homelab profile. Use the fresh install wizard.")
+    require(shutil.which("docker"), "Install Docker using the homelab runbook first.")
+    profile = read(PROFILE)
+    backup = Path(tempfile.mkdtemp(prefix="homelab-home-assistant.", dir="/var/backups"))
+    units = Path("/etc/systemd/system")
+    programs = ("provision.py", "publish_lan.py")
+    paths = [PROFILE, STATE, INSTALL / HA_COMPOSE, *(INSTALL / name for name in programs)]
+    paths.extend(units.glob("homelab-access-*-8123.*"))
+    for path in paths:
+        if path.is_file():
+            destination = backup / path.relative_to("/")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, destination)
+            info = path.stat()
+            os.chown(destination, info.st_uid, info.st_gid)
+            require(destination.read_bytes() == path.read_bytes(), "Could not verify backup.")
+    print(f"Verified private backup at {backup}", flush=True)
+    install_home_assistant(profile, read(STATE, {}))
+    for name in programs:
+        deploy_source(SOURCE / name)
+    store(PROFILE, {**profile, "home_assistant": True})
+    os.chown(PROFILE, 0, 11001)
+    PROFILE.chmod(0o640)
+    status()
 
 
 def install():
     preflight()
     profile = read(SOURCE / "profile.json")
     require(Path("/usr/share/zoneinfo", profile["timezone"]).is_file(), "Timezone is not installed on the Pi.")
-    require(read(PROFILE, profile) == profile,
+    saved_profile = read(PROFILE, profile)
+    require({"home_assistant": False, **saved_profile} == {"home_assistant": False, **profile},
             "Selections differ from the saved install. Rerun with the original choices to resume.")
     ETC.mkdir(mode=0o755, exist_ok=True)
     store(PROFILE, profile)
@@ -381,7 +469,7 @@ def install():
         tailscale_install(profile)
         state["tailscale"] = True
         store(STATE, state)
-    if profile["media"] or profile["hermes"]:
+    if profile["media"] or profile["hermes"] or profile.get("home_assistant"):
         run(str(INSTALL / "install-docker.sh"))
     if profile["media"]:
         save(ETC / "compose.env", "HOMELAB_TZ=" + profile["timezone"] + "\n")
@@ -411,6 +499,8 @@ def install():
             telegram()
         if "books" in profile["media"] and (ETC / "telegram.json").exists() and confirm("Enable Send to Kindle?"):
             kindle()
+    if profile.get("home_assistant"):
+        install_home_assistant(profile, state)
     status()
 
 
@@ -473,7 +563,10 @@ def status():
         online = subprocess.run(
             ["tailscale", "ip", "-4"], check=False, capture_output=True
         ).returncode == 0
-    result = dict(services={app: ready(app) for app in apps}, urls=state.get("urls", {}),
+    health = {app: ready(app) for app in apps}
+    if selected.get("home_assistant"):
+        health["home-assistant"] = home_assistant_ready()
+    result = dict(services=health, urls=state.get("urls", {}),
                   tailscale=bool(online),
                   telegram=(ETC / "telegram.json").exists())
     print(json.dumps(result, indent=2), flush=True)
@@ -481,7 +574,7 @@ def status():
 
 def main():
     os.umask(0o077)
-    require(len(sys.argv) == 2, "Choose install, status or credentials.")
+    require(len(sys.argv) == 2, "Choose install, add-home-assistant, status or credentials.")
     action = sys.argv[1]
     if action == "space-guard":
         space_guard()
@@ -492,10 +585,10 @@ def main():
     elif action == "credentials":
         require(sys.stdout.isatty(), "Read credentials in a private interactive terminal.")
         print(json.dumps(read(LOGINS, {}), indent=2))
-    elif action == "install":
+    elif action in ("install", "add-home-assistant"):
         with open("/run/homelab-provision.lock", "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            install()
+            (install if action == "install" else add_home_assistant)()
     else:
         raise ValueError("Unknown action.")
 

@@ -72,14 +72,14 @@ def lock_down(address, backup):
     )
 
 
-def lan_socket(app, address, interface):
+def lan_socket(app, address, interface, port=None):
     # BindToDevice orders against the NIC. FreeBind allows DHCP to finish later.
     # Waiting for network-online here creates a cycle through sockets.target.
     return f"""[Unit]
 Description=LAN access to {app}
 
 [Socket]
-ListenStream={address}:{PORTS[app]}
+ListenStream={address}:{PORTS[app] if port is None else port}
 BindToDevice={interface}
 FreeBind=yes
 

@@ -14,10 +14,10 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-APP_PORTS = (8096, 8080, 9696, 7878, 8989, 8686, 8789)
+APP_PORTS = (8123, 8096, 8080, 9696, 7878, 8989, 8686, 8789)
 MEDIA = dict(movies="radarr", tv="sonarr", music="lidarr", books="chaptarr")
 DEFAULTS = dict(
-    media=list(MEDIA), tailscale=True, hermes=True, storage="system",
+    media=list(MEDIA), tailscale=True, hermes=True, home_assistant=False, storage="system",
     access=["lan", "tailnet"], timezone="Etc/UTC", quality=1080,
     fallback=None, audio=None, subtitles=None, devices=None,
     formats=["EPUB", "PDF"], indexers=[], routes=[], exit_node=False,
@@ -28,7 +28,7 @@ def normalize(values):
     if not isinstance(values, dict) or set(values) - DEFAULTS.keys() - {"host", "user"}:
         raise ValueError("Unknown setup setting. See setup.example.json.")
     cfg = {**DEFAULTS, **values}
-    for key in ("tailscale", "hermes", "exit_node"):
+    for key in ("tailscale", "hermes", "home_assistant", "exit_node"):
         if type(cfg[key]) is not bool:
             raise ValueError(f"{key} must be true or false.")
     choices = {
@@ -55,6 +55,8 @@ def normalize(values):
         if cfg["routes"] or cfg["exit_node"]:
             raise ValueError("Routes and exit-node service require Tailscale.")
         cfg["access"] = [x for x in cfg["access"] if x != "tailnet"]
+    if cfg["home_assistant"] and "lan" not in cfg["access"]:
+        raise ValueError("Home Assistant requires LAN access for HomeKit Bridge.")
     for key in ("audio", "subtitles", "devices"):
         value = cfg[key]
         if value is not None and (
@@ -74,6 +76,7 @@ def services(cfg):
     media = ["jellyfin", "qbittorrent", "prowlarr", *(MEDIA[x] for x in cfg["media"])]
     return ((["tailscale"] if cfg["tailscale"] else [])
             + (["hermes"] if cfg["hermes"] else [])
+            + (["home-assistant"] if cfg["home_assistant"] else [])
             + (media if cfg["media"] else []))
 
 
@@ -96,6 +99,7 @@ def interview(seed):
     cfg["media"] = choose_list("Libraries (movies, tv, music, books)", cfg["media"])
     cfg["tailscale"] = yes("Install Tailscale?", cfg["tailscale"])
     cfg["hermes"] = yes("Install Hermes?", cfg["hermes"])
+    cfg["home_assistant"] = yes("Install Home Assistant?", cfg["home_assistant"])
     if cfg["tailscale"]:
         cfg["routes"] = choose_list("Optional subnet routes in CIDR notation", cfg["routes"])
         cfg["exit_node"] = yes("Advertise the Pi as an exit node?", cfg["exit_node"])
@@ -156,7 +160,8 @@ def bundle(cfg, archive):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", nargs="?", choices=("install", "status", "credentials", "tunnel"), default="install")
+    parser.add_argument("action", nargs="?", choices=("install", "add-home-assistant", "status", "credentials", "tunnel"),
+                        default="install")
     parser.add_argument("--config", type=Path, help="JSON preferences from setup.example.json")
     parser.add_argument("--host", help="Pi hostname or IP")
     parser.add_argument("--user", help="Pi username")
@@ -168,6 +173,10 @@ def main():
     if args.action == "install" and not args.config and not args.plan:
         cfg = interview(cfg)
     host, user = args.host or cfg.get("host"), args.user or cfg.get("user")
+    adding = args.action == "add-home-assistant"
+    if args.plan and adding:
+        print("Add Home Assistant using the saved Pi profile. Existing services keep their settings.")
+        return
     if args.plan:
         print(json.dumps({**cfg, "host": host, "user": user, "services": services(cfg)}, indent=2))
         return
@@ -189,14 +198,17 @@ def main():
             [*strict, "-N", "-o", "ExitOnForwardFailure=yes", *forwards, target], check=True
         )
         return
-    if args.action != "install":
+    if args.action not in ("install", "add-home-assistant"):
         command = f"sudo /usr/bin/python3 /opt/homelab/provision.py {args.action}"
         if args.json:
             command = command.replace("sudo ", "sudo -n ", 1)
         subprocess.run([*strict, "-T" if args.json else "-t", target, command], check=True)
         return
-    print(json.dumps(dict(target=target, services=services(cfg), storage=cfg["storage"],
-                          access=cfg["access"], routes=cfg["routes"], exit_node=cfg["exit_node"]), indent=2))
+    if adding:
+        print(f"Add Home Assistant to {target} using its saved profile.", flush=True)
+    else:
+        print(json.dumps(dict(target=target, services=services(cfg), storage=cfg["storage"],
+                              access=cfg["access"], routes=cfg["routes"], exit_node=cfg["exit_node"]), indent=2))
     if not yes("Apply this setup to the selected Pi?"):
         return
     directory = subprocess.check_output(
@@ -210,7 +222,7 @@ def main():
             bundle(cfg, archive)
             subprocess.run([*strict, target, f"tar -xf - -C {stage}"], stdin=archive, check=True)
         subprocess.run(
-            [*strict, "-t", target, f"sudo /usr/bin/python3 -B {stage}/provision.py install"],
+            [*strict, "-t", target, f"sudo /usr/bin/python3 -B {stage}/provision.py {args.action}"],
             check=True,
         )
     except subprocess.CalledProcessError:
