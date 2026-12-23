@@ -374,6 +374,40 @@ def home_assistant_ready():
         return False
 
 
+def wait_for_home_assistant():
+    for _ in range(90):
+        if home_assistant_ready():
+            return
+        time.sleep(2)
+    raise ValueError("Home Assistant did not answer on loopback. See the recovery runbook.")
+
+
+def confirm_home_assistant_http(compose):
+    # Home Assistant 2026.12 imports YAML into a five-minute trial. Confirm
+    # the installer-generated settings before publishing either socket.
+    path = HA_CONFIG / ".storage" / "http"
+    settings = read(path, {})
+    data = settings.get("data", {})
+    stable = data.get("stable", {})
+    if stable.get("server_host") == ["127.0.0.1"] and stable.get("server_port") == HA_PORT:
+        return
+    pending = data.get("pending") or {}
+    require(settings.get("key") == "http" and settings.get("version") == 3
+            and data.get("yaml_migration_done") and not stable.get("server_host")
+            and pending.get("server_host") == ["127.0.0.1"]
+            and pending.get("server_port") == HA_PORT and pending.get("error") in (None, "not_promoted"),
+            "Home Assistant did not import the expected HTTP settings. Review the service runbook.")
+    run(*compose, "stop", "home-assistant")
+    try:
+        require(read(path) == settings, "Home Assistant HTTP settings changed during shutdown.")
+        data["stable"] = {**pending, "error": None, "error_message": None}
+        data["pending"] = None
+        save(path, json.dumps(settings, indent=2) + "\n")
+    finally:
+        run(*compose, "start", "home-assistant")
+    wait_for_home_assistant()
+
+
 def install_home_assistant(profile, state):
     # Keep Home Assistant in a separate Compose project to scope all Docker operations.
     hosts = addresses(profile)
@@ -390,8 +424,7 @@ def install_home_assistant(profile, state):
     INSTALL.mkdir(mode=0o755, exist_ok=True)
     HA_CONFIG.mkdir(mode=0o700, exist_ok=True)
     configuration = HA_CONFIG / "configuration.yaml"
-    if not configuration.exists():
-        save(configuration, f"""default_config:
+    seed = f"""default_config:
 http:
   server_host: 127.0.0.1
 homekit:
@@ -401,16 +434,15 @@ homekit:
   filter:
     include_entities:
       - demo.demo
-""")
+"""
+    if not configuration.exists():
+        save(configuration, seed)
     save(compose_file, (SOURCE / HA_COMPOSE).read_text())
     run(*compose, "config", "--quiet")
     run(*compose, "up", "-d")
-    for _ in range(90):
-        if home_assistant_ready():
-            break
-        time.sleep(2)
-    else:
-        raise ValueError("Home Assistant did not answer on loopback. See the recovery runbook.")
+    wait_for_home_assistant()
+    if not state.get("home_assistant") and configuration.read_text() == seed:
+        confirm_home_assistant_http(compose)
     publish(profile, ["home-assistant"], state, {"home-assistant": HA_PORT}, append=True)
     state["home_assistant"] = True
     store(STATE, state)

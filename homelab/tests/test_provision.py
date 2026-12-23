@@ -89,6 +89,7 @@ class HomeAssistantProvisionTests(unittest.TestCase):
                 patch.object(provision, "addresses", return_value=hosts),
                 patch.object(provision, "output", return_value=""),
                 patch.object(provision, "home_assistant_ready", return_value=True),
+                patch.object(provision, "confirm_home_assistant_http") as confirm_http,
                 patch.object(provision, "publish") as publish,
                 patch.object(provision, "store"),
                 patch.object(provision, "run") as run,
@@ -103,6 +104,7 @@ class HomeAssistantProvisionTests(unittest.TestCase):
                 provision.install_home_assistant(profile, state)
                 self.assertEqual(config.read_text(), "# Owner settings\n")
                 self.assertTrue(state["home_assistant"])
+                confirm_http.assert_called_once()
                 publish.assert_called_with(profile, ["home-assistant"], state,
                                            {"home-assistant": 8123}, append=True)
                 for call in run.call_args_list:
@@ -118,3 +120,23 @@ class HomeAssistantProvisionTests(unittest.TestCase):
             provision.publish({}, ["home-assistant"], state, {"home-assistant": 8123}, append=True)
         self.assertEqual(state["urls"]["jellyfin"], ["http://example.test:8096"])
         self.assertEqual(state["listeners"], ["homelab-access-lan-8096.socket"])
+
+    def test_initial_http_settings_survive_home_assistant_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory)
+            storage = config / ".storage"
+            storage.mkdir()
+            path = storage / "http"
+            pending = {"server_host": ["127.0.0.1"], "server_port": 8123, "error": None}
+            settings = {"key": "http", "version": 3, "data": {
+                "stable": {"server_port": 8123}, "pending": pending, "yaml_migration_done": True,
+            }}
+            path.write_text(json.dumps(settings))
+            with patch.object(provision, "HA_CONFIG", config), patch.object(os, "fchown"), patch.object(
+                provision, "run"
+            ) as run, patch.object(provision, "wait_for_home_assistant"):
+                provision.confirm_home_assistant_http(("docker", "compose"))
+                persisted = json.loads(path.read_text())
+                self.assertEqual(persisted["data"]["stable"], {**pending, "error_message": None})
+                self.assertIsNone(persisted["data"]["pending"])
+                self.assertEqual([call.args[-2] for call in run.call_args_list], ["stop", "start"])
